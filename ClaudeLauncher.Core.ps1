@@ -106,6 +106,7 @@ function Get-LauncherConfig {
         ChromeExe             = [string]$raw.chromeExe
         ChromeDataDir         = [Environment]::ExpandEnvironmentVariables([string]$raw.chromeDataDir)
         ClaudeCliExe          = [Environment]::ExpandEnvironmentVariables([string]$raw.claudeCliExe)
+        RemoteSshHost         = if ($raw.remoteSshHost) { ([string]$raw.remoteSshHost).Trim() } else { '' }
         RequireFakeIp         = [bool]$raw.requireFakeIp
         RequireSystemProxyOff = [bool]$raw.requireSystemProxyOff
         DnsTargets            = $dnsTargets
@@ -922,5 +923,78 @@ function Set-TranslateBarAutoStart {
     } else {
         Remove-ItemProperty -Path $script:TranslateBarRunRegPath -Name $script:TranslateBarRunRegName -ErrorAction SilentlyContinue
         return '已关闭「Alt+~ 实时译英悬浮条」开机自启'
+    }
+}
+
+function Test-SshHostConfigured {
+    param([string]$HostAlias)
+    if ([string]::IsNullOrWhiteSpace($HostAlias)) { return $false }
+    $sshCfg = Join-Path $env:USERPROFILE '.ssh\config'
+    if (-not (Test-Path $sshCfg)) { return $false }
+    $pat = "(?im)^\s*Host\s+.*\b$([regex]::Escape($HostAlias.Trim()))\b"
+    return [bool](Select-String -Path $sshCfg -Pattern $pat -Quiet)
+}
+
+function Start-RemoteClaudeSession {
+    param([string]$RootDir, [string]$HostAlias)
+    if (-not (Test-SshHostConfigured -HostAlias $HostAlias)) {
+        throw "未在 ~/.ssh/config 中找到 Host $HostAlias"
+    }
+    Start-TranslateBarIfConfigured -RootDir $RootDir
+    $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
+    if ($wt) {
+        Start-Process 'wt.exe' -ArgumentList "new-tab -- ssh -t $HostAlias tmux new-session -A -s claude"
+    } else {
+        Start-Process 'powershell.exe' -ArgumentList "-NoExit", "-NoProfile", "-Command", "ssh -t $HostAlias tmux new-session -A -s claude"
+    }
+}
+
+function Invoke-RemoteContainerAudit {
+    param([string]$HostAlias)
+    if (-not (Test-SshHostConfigured -HostAlias $HostAlias)) {
+        throw "未在 ~/.ssh/config 中配置 Host $HostAlias"
+    }
+    $scriptBody = @'
+echo "ENV|$(date +%Z)|${TZ:-unset}|${LANG:-unset}"
+if grep -q "chinese" ~/.claude/settings.json 2>/dev/null; then echo "LANGCFG|chinese"; else echo "LANGCFG|clean"; fi
+if [ -f ~/.claude.json ] && grep -q "oauthAccount" ~/.claude.json 2>/dev/null; then echo "OAUTH|logged_in"; else echo "OAUTH|clean"; fi
+TR=$(curl -4 -sS --max-time 7 https://claude.ai/cdn-cgi/trace 2>/dev/null || true)
+IP=$(printf "%s\n" "$TR" | sed -n "s/^ip=//p")
+LOC=$(printf "%s\n" "$TR" | sed -n "s/^loc=//p")
+COLO=$(printf "%s\n" "$TR" | sed -n "s/^colo=//p")
+echo "TRACE|${IP:-fail}|${LOC:-?}|${COLO:-?}"
+API=$(curl -4 -sS -o /dev/null -w "%{http_code}" --max-time 7 -X POST https://api.anthropic.com/v1/messages -H "content-type: application/json" -d "{}" 2>/dev/null || echo "000")
+echo "API|$API"
+if curl -6 -s --max-time 2 https://api6.ipify.org >/dev/null 2>&1; then echo "V6|leaked"; else echo "V6|blocked"; fi
+'@ -replace "`r", ""
+    $b64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($scriptBody))
+    $remoteExec = "echo $b64 | base64 -d | sh"
+
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $lines = @(ssh -o BatchMode=yes -o ConnectTimeout=10 $HostAlias $remoteExec 2>$null)
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    if ($code -ne 0 -or $lines.Count -eq 0) {
+        throw "SSH 连接 $HostAlias 失败或超时（请检查本地网络及 oracle 容器状态）"
+    }
+    $map = @{}
+    foreach ($l in $lines) {
+        $parts = ([string]$l) -split '\|'
+        if ($parts.Count -ge 2) { $map[$parts[0]] = $parts[1..($parts.Count - 1)] }
+    }
+    [pscustomobject]@{
+        HostAlias  = $HostAlias
+        EnvInfo    = ($map['ENV'] -join ' / ')
+        LangClean  = ($map['LANGCFG'] -and $map['LANGCFG'][0] -eq 'clean')
+        OAuthState = if ($map['OAUTH']) { $map['OAUTH'][0] } else { 'unknown' }
+        ExitIp     = if ($map['TRACE']) { $map['TRACE'][0] } else { 'fail' }
+        Country    = if ($map['TRACE'] -and $map['TRACE'].Count -ge 2) { $map['TRACE'][1] } else { '?' }
+        Colo       = if ($map['TRACE'] -and $map['TRACE'].Count -ge 3) { $map['TRACE'][2] } else { '?' }
+        ApiCode    = if ($map['API']) { $map['API'][0] } else { '000' }
+        V6Blocked  = ($map['V6'] -and $map['V6'][0] -eq 'blocked')
     }
 }

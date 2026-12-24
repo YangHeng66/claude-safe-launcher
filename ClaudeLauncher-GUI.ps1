@@ -189,14 +189,18 @@ $CheckDefs = Get-PreflightDefinitions -Cfg $Cfg
             <Grid Grid.Row="3" Margin="0,12,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="10"/>
+                    <ColumnDefinition Width="8"/>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="10"/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="8"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <Button x:Name="BtnDesktop" Grid.Column="0" Content="启动 Claude Desktop" Style="{StaticResource BaseBtn}" Background="#D97757" IsEnabled="False"/>
-                <Button x:Name="BtnChrome"  Grid.Column="2" Content="启动 Claude Chrome"  Style="{StaticResource BaseBtn}" Background="#2E6CE6" IsEnabled="False"/>
-                <Button x:Name="BtnCli"     Grid.Column="4" Content="启动 Claude Code"    Style="{StaticResource BaseBtn}" Background="#2A8F6B" IsEnabled="False"/>
+                <Button x:Name="BtnDesktop"   Grid.Column="0" Content="启动 Claude Desktop" Style="{StaticResource BaseBtn}" Background="#D97757" IsEnabled="False" Padding="10,9"/>
+                <Button x:Name="BtnChrome"    Grid.Column="2" Content="启动 Claude Chrome"  Style="{StaticResource BaseBtn}" Background="#2E6CE6" IsEnabled="False" Padding="10,9"/>
+                <Button x:Name="BtnCli"       Grid.Column="4" Content="启动 Claude Code"    Style="{StaticResource BaseBtn}" Background="#2A8F6B" IsEnabled="False" Padding="10,9"/>
+                <Button x:Name="BtnRemoteCli" Grid.Column="6" Content="远程 Claude (容器)"  Style="{StaticResource BaseBtn}" Background="#6366F1" IsEnabled="False" Padding="10,9"
+                        ToolTip="经 SSH 连入远程隔离容器（内置 nftables 防火墙锁死家宽出口 + tmux 持久化，即使本地门禁未过也可安全救急使用）"/>
             </Grid>
         </Grid>
 
@@ -272,6 +276,18 @@ $CheckDefs = Get-PreflightDefinitions -Cfg $Cfg
                             </Grid>
                             <TextBlock x:Name="SetupGuardDetail" Text="守护状态：检查中..." FontSize="11.5" Foreground="#8C95A6"/>
                         </StackPanel>
+                    </Border>
+
+                    <!-- 卡片 0.5: 远程隔离开发容器体检 (claude-dev) -->
+                    <Border Background="#171A21" BorderBrush="#262B36" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,10">
+                        <DockPanel>
+                            <Button x:Name="BtnAuditRemote" DockPanel.Dock="Right" Content="检测远程容器环境" Style="{StaticResource BaseBtn}" Background="#6366F1" VerticalAlignment="Center"/>
+                            <StackPanel Margin="0,0,16,0">
+                                <TextBlock Text="远程隔离容器环境体检（claude-dev · 云端 tmux 持久化）" FontSize="14" FontWeight="SemiBold" Foreground="#F5F7FA"/>
+                                <TextBlock Text="检测 SSH 远程隔离容器的出口 IP、Anthropic API 401、IPv6 阻断、语言配置及旧指纹是否洁净，适合长时间跑任务与出差救急。"
+                                           FontSize="12" Foreground="#949EAE" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
                     </Border>
 
                     <!-- 卡片 1 -->
@@ -494,6 +510,7 @@ $BannerSub      = $Window.FindName('BannerSub')
 $BtnDesktop     = $Window.FindName('BtnDesktop')
 $BtnChrome      = $Window.FindName('BtnChrome')
 $BtnCli         = $Window.FindName('BtnCli')
+$BtnRemoteCli   = $Window.FindName('BtnRemoteCli')
 
 $IpBannerBorder  = $Window.FindName('IpBannerBorder')
 $IpVerdictTitle  = $Window.FindName('IpVerdictTitle')
@@ -511,6 +528,7 @@ $TxtPresetCountry = $Window.FindName('TxtPresetCountry')
 $TxtPresetTz      = $Window.FindName('TxtPresetTz')
 $BtnSavePreset    = $Window.FindName('BtnSavePreset')
 $BtnDelPreset     = $Window.FindName('BtnDelPreset')
+$BtnAuditRemote   = $Window.FindName('BtnAuditRemote')
 $BtnSetupAll     = $Window.FindName('BtnSetupAll')
 $BtnSetupTz      = $Window.FindName('BtnSetupTz')
 $BtnSetupNet     = $Window.FindName('BtnSetupNet')
@@ -642,6 +660,10 @@ $State = [hashtable]::Synchronized(@{
     TransResult   = ''
     TransError    = ''
     TransMs       = 0
+    RemoteRunning  = $false
+    RemoteFinished = $false
+    RemoteReport   = $null
+    RemoteError    = ''
 })
 
 $GateWorker = {
@@ -679,9 +701,10 @@ $IpWorker = {
     }
 }
 
-$script:GatePS  = $null
-$script:IpPS    = $null
-$script:TransPS = $null
+$script:GatePS   = $null
+$script:IpPS     = $null
+$script:TransPS  = $null
+$script:RemotePS = $null
 $Timer = New-Object System.Windows.Threading.DispatcherTimer
 $Timer.Interval = [TimeSpan]::FromMilliseconds(80)
 
@@ -775,7 +798,7 @@ $Timer.Add_Tick({
                 $res = $State.GateResults[$def.Id]
                 [Console]::WriteLine(("  [{0}] {1}: {2}" -f $res.Status, $def.Title, $res.Detail))
             }
-            [Console]::WriteLine("SELFTEST_FINISHED FailCnt=$($State.FailCnt) WarnCnt=$($State.WarnCnt) DesktopBtn=$($BtnDesktop.IsEnabled)")
+            [Console]::WriteLine("SELFTEST_FINISHED FailCnt=$($State.FailCnt) WarnCnt=$($State.WarnCnt) DesktopBtn=$($BtnDesktop.IsEnabled) RemoteBtn=$($BtnRemoteCli.IsEnabled)")
             $Window.Close()
         }
     }
@@ -810,7 +833,22 @@ $Timer.Add_Tick({
         }
     }
 
-    if (-not $State.GateRunning -and -not $State.IpRunning -and -not $State.TransRunning) {
+    if ($State.RemoteFinished) {
+        $State.RemoteFinished = $false
+        if ($script:RemotePS) { try { $script:RemotePS.Dispose() } catch {}; $script:RemotePS = $null }
+        $BtnAuditRemote.IsEnabled = $true
+        if ($State.RemoteError) {
+            $SetupStatusText.Foreground = Brush '#F87171'
+            $SetupStatusText.Text = "远程检测失败：$($State.RemoteError)"
+        } elseif ($State.RemoteReport) {
+            $rr = $State.RemoteReport
+            $ok = ($rr.ExitIp -in $Cfg.AllowedIps) -and $rr.LangClean -and ($rr.ApiCode -eq '401') -and $rr.V6Blocked
+            $SetupStatusText.Foreground = Brush $(if ($ok) { '#4ADE80' } else { '#F5B942' })
+            $SetupStatusText.Text = "远程容器 ($($rr.HostAlias))：出口 $($rr.ExitIp) ($($rr.Country)/$($rr.Colo)) | API HTTP $($rr.ApiCode) | IPv6阻断=$($rr.V6Blocked) | 语言洁净=$($rr.LangClean) | 环境=$($rr.EnvInfo)"
+        }
+    }
+
+    if (-not $State.GateRunning -and -not $State.IpRunning -and -not $State.TransRunning -and -not $State.RemoteRunning) {
         $Timer.Stop()
     }
 })
@@ -866,6 +904,9 @@ function Refresh-GuardAndIpControls {
         $SetupGuardDetail.Text = "守护状态：未运行 (任务 $($gs.TaskState))，建议立即点击「重启守护」"
     }
     Refresh-TranslatorControls
+    $remoteOk = (-not [string]::IsNullOrWhiteSpace($Cfg.RemoteSshHost)) -and (Test-SshHostConfigured -HostAlias $Cfg.RemoteSshHost)
+    $BtnRemoteCli.IsEnabled = $remoteOk
+    $BtnAuditRemote.IsEnabled = $remoteOk
 }
 
 function Refresh-TranslatorControls {
@@ -1146,12 +1187,54 @@ $BtnChrome.Add_Click({
         Start-Process -FilePath $Cfg.ChromeExe -ArgumentList "--user-data-dir=`"$($Cfg.ChromeDataDir)`" --lang=$($Cfg.ExpectedFirstLang) --variations-override-country=$cTag --no-first-run --no-default-browser-check"
     }
 })
+$BtnAuditRemote.Add_Click({
+    if ($State.RemoteRunning) { return }
+    $alias = $Cfg.RemoteSshHost
+    if ([string]::IsNullOrWhiteSpace($alias)) {
+        $SetupStatusText.Foreground = Brush '#F87171'
+        $SetupStatusText.Text = '未在 launcher-config.json 中配置 remoteSshHost'
+        return
+    }
+    $State.RemoteRunning = $true
+    $State.RemoteFinished = $false
+    $State.RemoteReport = $null
+    $State.RemoteError = ''
+    $BtnAuditRemote.IsEnabled = $false
+    $SetupStatusText.Foreground = Brush '#F5B942'
+    $SetupStatusText.Text = "正在通过 SSH 检测远程隔离容器 $alias..."
+
+    $remoteWorker = {
+        param($State, $CorePath, $Alias)
+        . $CorePath
+        try {
+            $State.RemoteReport = Invoke-RemoteContainerAudit -HostAlias $Alias
+        } catch {
+            $State.RemoteError = $_.Exception.Message
+        } finally {
+            $State.RemoteRunning = $false
+            $State.RemoteFinished = $true
+        }
+    }
+    $ps = [PowerShell]::Create()
+    [void]$ps.AddScript($remoteWorker).AddArgument($State).AddArgument($CorePath).AddArgument($alias)
+    $script:RemotePS = $ps
+    [void]$ps.BeginInvoke()
+    if (-not $Timer.IsEnabled) { $Timer.Start() }
+})
+
 $BtnCli.Add_Click({
     if ($State.FailCnt -eq 0) {
         Start-TranslateBarIfConfigured -RootDir $PSScriptRoot
         $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
         if ($wt) { Start-Process 'wt.exe' -ArgumentList "new-tab -d `"$env:USERPROFILE`" `"$($Cfg.ClaudeCliExe)`"" }
         else { Start-Process -FilePath $Cfg.ClaudeCliExe -WorkingDirectory $env:USERPROFILE }
+    }
+})
+$BtnRemoteCli.Add_Click({
+    try {
+        Start-RemoteClaudeSession -RootDir $PSScriptRoot -HostAlias $Cfg.RemoteSshHost
+    } catch {
+        [System.Windows.MessageBox]::Show($_.Exception.Message, '启动远程 Claude 失败', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
     }
 })
 

@@ -1,6 +1,6 @@
 ﻿#requires -Version 5.1
 param(
-    [ValidateSet('Menu', 'Desktop', 'Chrome', 'Cli')]
+    [ValidateSet('Menu', 'Desktop', 'Chrome', 'Cli', 'Remote')]
     [string]$Target = 'Menu',
     [switch]$CheckOnly,
     [switch]$IpCheck
@@ -15,6 +15,17 @@ $Cfg = Get-LauncherConfig -RootDir $PSScriptRoot
 if (-not $Cfg) {
     Write-Host "未找到 launcher-config.json，请先复制 launcher-config.example.json 为 launcher-config.json 并修改配置。" -ForegroundColor Red
     exit 1
+}
+
+if ($Target -eq 'Remote') {
+    try {
+        Start-RemoteClaudeSession -RootDir $PSScriptRoot -HostAlias $Cfg.RemoteSshHost
+        Write-Host "已启动远程隔离容器会话 ($($Cfg.RemoteSshHost))。" -ForegroundColor Green
+        exit 0
+    } catch {
+        Write-Host "启动远程容器失败：$($_.Exception.Message)" -ForegroundColor Red
+        exit 1
+    }
 }
 
 try { if (-not [Console]::IsOutputRedirected) { Clear-Host } } catch {}
@@ -81,9 +92,14 @@ switch ($Target) {
     'Chrome'  { Launch-Chrome }
     'Cli'     { Launch-Cli }
     'Menu' {
-        Write-Host "  [1] Claude Desktop  [2] Claude Chrome  [3] Claude Code  [0] 退出"
-        $choice = Read-Host "请选择 [1/2/3/0] (默认 1)"
+        Write-Host "  [1] Claude Desktop  [2] Claude Chrome  [3] Claude Code  [4] 远程 Claude 容器  [0] 退出"
+        $choice = Read-Host "请选择 [1/2/3/4/0] (默认 1)"
         if ([string]::IsNullOrWhiteSpace($choice)) { $choice = '1' }
-        switch ($choice.Trim()) { '1' { Launch-Desktop } '2' { Launch-Chrome } '3' { Launch-Cli } }
+        switch ($choice.Trim()) {
+            '1' { Launch-Desktop }
+            '2' { Launch-Chrome }
+            '3' { Launch-Cli }
+            '4' { Start-RemoteClaudeSession -RootDir $PSScriptRoot -HostAlias $Cfg.RemoteSshHost }
+        }
     }
 }

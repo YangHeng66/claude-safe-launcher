@@ -31,6 +31,7 @@
   "chromeExe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
   "chromeDataDir": "%LOCALAPPDATA%\\Google\\Chrome\\Claude Data",
   "claudeCliExe": "%USERPROFILE%\\.local\\bin\\claude.exe",
+  "remoteSshHost": "",
   "requireFakeIp": true,
   "requireSystemProxyOff": true,
   "dnsTargets": [
