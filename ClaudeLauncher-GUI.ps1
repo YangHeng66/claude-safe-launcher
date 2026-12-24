@@ -385,14 +385,14 @@ foreach ($def in $CheckDefs) {
 function Render-IpDetails($Info) {
     $IpDetailsPanel.Children.Clear()
     $items = @(
-        @('主出口 IP / 一致性', "$($Info.PrimaryIp)  |  $(if ($Info.IpConsistent) { '多源一致 (无分流分裂)' } else { '警告: ' + ($Info.UniqueIps -join ', ') })")
-        @('国家 / 城市 / 机房', "$($Info.CountryCode)  |  $($Info.CityRegion)  |  CF Colo: $($Info.CfColo)")
-        @('ASN 与运营商 (ISP)', "$($Info.AsnOrg)  |  ISP: $($Info.Isp)")
-        @('网络类型 (ipwho.is)', "$($Info.ConnType)  (isp=住宅宽带 / hosting=机房)")
-        @('代理/机房标记 (ip-api)', "Proxy: $($Info.IpApiProxy)  |  Hosting/IDC: $($Info.IpApiHosting)")
-        @('出口时区 vs 本机时区', "出口: $($Info.IanaTimezone) (建议Win时区: $($Info.RecommendedWinTz))  |  本机: $($Info.CurrentWinTz) $(if ($Info.TzMatched) { '[匹配]' } else { '[不匹配]' })")
-        @('Anthropic API 可用性', $Info.AnthropicApi)
-        @('IPv6 直连泄露主动探测', $(if ($Info.Ipv6LeakSafe) { '安全（无法通过直连 IPv6 探测外网）' } else { "泄露: $($Info.Ipv6LeakedAddr)" }))
+        @{ K = '主出口 IP / 一致性';   V = "$($Info.PrimaryIp)  |  $(if ($Info.IpConsistent) { '多源一致 (无分流分裂)' } else { '警告: ' + ($Info.UniqueIps -join ', ') })" }
+        @{ K = '国家 / 城市 / 机房';   V = "$($Info.CountryCode)  |  $($Info.CityRegion)  |  CF Colo: $($Info.CfColo)" }
+        @{ K = 'ASN 与运营商 (ISP)';   V = "$($Info.AsnOrg)  |  ISP: $($Info.Isp)" }
+        @{ K = '网络类型 (ipwho.is)';  V = "$($Info.ConnType)  (isp=住宅宽带 / hosting=机房)" }
+        @{ K = '代理/机房标记 (ip-api)'; V = "Proxy: $($Info.IpApiProxy)  |  Hosting/IDC: $($Info.IpApiHosting)" }
+        @{ K = '出口时区 vs 本机时区'; V = "出口: $($Info.IanaTimezone) (建议Win时区: $($Info.RecommendedWinTz))  |  本机: $($Info.CurrentWinTz) $(if ($Info.TzMatched) { '[匹配]' } else { '[不匹配]' })" }
+        @{ K = 'Anthropic API 可用性'; V = $Info.AnthropicApi }
+        @{ K = 'IPv6 直连泄露主动探测'; V = $(if ($Info.Ipv6LeakSafe) { '安全（无法通过直连 IPv6 探测外网）' } else { "泄露: $($Info.Ipv6LeakedAddr)" }) }
     )
     foreach ($pair in $items) {
         $row = New-Object System.Windows.Controls.Border
@@ -404,8 +404,8 @@ function Render-IpDetails($Info) {
         $c1 = New-Object System.Windows.Controls.ColumnDefinition; $c1.Width = New-Object System.Windows.GridLength(195)
         $c2 = New-Object System.Windows.Controls.ColumnDefinition; $c2.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
         $g.ColumnDefinitions.Add($c1); $g.ColumnDefinitions.Add($c2)
-        $k = New-Object System.Windows.Controls.TextBlock; $k.Text = $pair[0]; $k.FontSize = 12.5; $k.FontWeight = 'SemiBold'; $k.Foreground = Brush '#94A0B2'
-        $v = New-Object System.Windows.Controls.TextBlock; $v.Text = $pair[1]; $v.FontSize = 12.5; $v.Foreground = Brush '#ECEEF2'; $v.TextWrapping = 'Wrap'
+        $k = New-Object System.Windows.Controls.TextBlock; $k.Text = $pair.K; $k.FontSize = 12.5; $k.FontWeight = 'SemiBold'; $k.Foreground = Brush '#94A0B2'
+        $v = New-Object System.Windows.Controls.TextBlock; $v.Text = $pair.V; $v.FontSize = 12.5; $v.Foreground = Brush '#ECEEF2'; $v.TextWrapping = 'Wrap'
         [System.Windows.Controls.Grid]::SetColumn($k, 0); [System.Windows.Controls.Grid]::SetColumn($v, 1)
         $g.Children.Add($k) | Out-Null; $g.Children.Add($v) | Out-Null
         $row.Child = $g
