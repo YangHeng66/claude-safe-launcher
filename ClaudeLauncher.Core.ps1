@@ -24,23 +24,62 @@ function Get-LauncherConfig {
     $cfgPath = Join-Path $RootDir 'launcher-config.json'
     if (-not (Test-Path $cfgPath)) { return $null }
     $raw = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    $allowedIps = @($raw.expectedExitIp | Where-Object { $_ } | ForEach-Object { [string]$_ })
+    $allowedIps = @($raw.expectedExitIp | Where-Object { $_ } | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ })
+    $presets = @()
+    if ($raw.exitIpPresets) {
+        foreach ($p in $raw.exitIpPresets) {
+            if ($p -and $p.ip) {
+                $presets += [pscustomobject]@{
+                    Ip       = ([string]$p.ip).Trim()
+                    Label    = if ($p.label) { [string]$p.label } else { [string]$p.ip }
+                    Country  = if ($p.country) { [string]$p.country } else { [string]$raw.expectedCountry }
+                    Timezone = if ($p.timezone) { [string]$p.timezone } else { [string]$raw.expectedTimezone }
+                }
+            }
+        }
+    }
+    if ($presets.Count -eq 0 -and $allowedIps.Count -gt 0) {
+        $presets += [pscustomobject]@{
+            Ip       = ($allowedIps -join ', ')
+            Label    = "默认出口"
+            Country  = [string]$raw.expectedCountry
+            Timezone = [string]$raw.expectedTimezone
+        }
+    }
     $dnsTargets = if ($raw.dnsTargets -and $raw.dnsTargets.Count -gt 0) {
         @($raw.dnsTargets | ForEach-Object { [string]$_ })
     } else {
         @('claude.ai', 'api.anthropic.com', 'sentry.io', 'statsigapi.net', 'stripe.com', 'hcaptcha.com', 'challenges.cloudflare.com', 'clientservices.googleapis.com')
     }
     $bannedIds = @($raw.bannedAccountIds | Where-Object { $_ } | ForEach-Object { [string]$_ })
+    $guardScript = if ($raw.guardScriptPath) { [Environment]::ExpandEnvironmentVariables([string]$raw.guardScriptPath) } else { 'D:\Program Files\Clash Verge\claude-guard.ps1' }
+    $guardTask = if ($raw.guardTaskName) { [string]$raw.guardTaskName } else { 'Claude 出口保护' }
+    $strictKill = if ($null -ne $raw.guardStrictIpKill) { [bool]$raw.guardStrictIpKill } else { $true }
+    $trRaw = $raw.translator
+    $translator = [pscustomobject]@{
+        ApiBase             = if ($trRaw -and $trRaw.apiBase) { ([string]$trRaw.apiBase).Trim().TrimEnd('/') } else { 'https://api.deepseek.com' }
+        ApiKey              = if ($trRaw -and $trRaw.apiKey) { ([string]$trRaw.apiKey).Trim() } else { '' }
+        Model               = if ($trRaw -and $trRaw.model) { ([string]$trRaw.model).Trim() } else { 'deepseek-chat' }
+        Hotkey              = if ($trRaw -and $trRaw.hotkey) { ([string]$trRaw.hotkey).Trim() } else { 'Alt+~' }
+        DebounceMs          = if ($trRaw -and $trRaw.debounceMs) { [Math]::Max(250, [Math]::Min(3000, [int]$trRaw.debounceMs)) } else { 550 }
+        AutoSend            = if ($trRaw -and $null -ne $trRaw.autoSend) { [bool]$trRaw.autoSend } else { $false }
+        AutoStartWithClaude = if ($trRaw -and $null -ne $trRaw.autoStartWithClaude) { [bool]$trRaw.autoStartWithClaude } else { $true }
+    }
     [pscustomobject]@{
         ConfigPath            = $cfgPath
         Raw                   = $raw
         AllowedIps            = $allowedIps
         AllowedIpText         = ($allowedIps -join ' / ')
+        ExitIpPresets         = $presets
         ExpectedCountry       = [string]$raw.expectedCountry
         ExpectedTimezone      = [string]$raw.expectedTimezone
         ExpectedGeoId         = [int]$raw.expectedGeoId
         ExpectedFirstLang     = [string]$raw.expectedFirstLang
         TunName               = [string]$raw.tunName
+        GuardScriptPath       = $guardScript
+        GuardTaskName         = $guardTask
+        GuardStrictIpKill     = $strictKill
+        Translator            = $translator
         BannedIds             = $bannedIds
         ClaudeAppId           = [string]$raw.claudeAppId
         ChromeExe             = [string]$raw.chromeExe
@@ -544,4 +583,286 @@ function main(config) {
 '@
     [System.IO.File]::WriteAllText($dst, $js, [System.Text.UTF8Encoding]::new($false))
     return $dst
+}
+
+function Save-LauncherExitSettings {
+    param(
+        [string]$RootDir,
+        [string]$ExitIpInput,
+        [string]$Label = '',
+        [string]$Country = '',
+        [string]$Timezone = '',
+        $StrictIpKill = $null,
+        [string]$RemovePresetIp = ''
+    )
+    $cfgPath = Join-Path $RootDir 'launcher-config.json'
+    if (-not (Test-Path $cfgPath)) { throw '未找到 launcher-config.json' }
+    $raw = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+
+    if ($RemovePresetIp) {
+        $kept = @($raw.exitIpPresets | Where-Object { $_ -and ([string]$_.ip).Trim() -ne $RemovePresetIp.Trim() })
+        $raw | Add-Member -NotePropertyName 'exitIpPresets' -NotePropertyValue $kept -Force
+        [System.IO.File]::WriteAllText($cfgPath, ($raw | ConvertTo-Json -Depth 10), [System.Text.UTF8Encoding]::new($false))
+        return "已移除预设 $RemovePresetIp"
+    }
+
+    if ($null -ne $StrictIpKill) {
+        $raw | Add-Member -NotePropertyName 'guardStrictIpKill' -NotePropertyValue ([bool]$StrictIpKill) -Force
+    }
+
+    $msgParts = @()
+    if (-not [string]::IsNullOrWhiteSpace($ExitIpInput)) {
+        $parts = @($ExitIpInput -split '[,/;|\s]+' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        if ($parts.Count -eq 0) { throw '请输入有效的 IPv4 地址' }
+        foreach ($ip in $parts) {
+            $parsed = $null
+            if (-not [System.Net.IPAddress]::TryParse($ip, [ref]$parsed) -or $parsed.AddressFamily -ne 'InterNetwork') {
+                throw "无效的 IPv4 地址：$ip"
+            }
+        }
+        $unique = @($parts | Select-Object -Unique)
+        $val = if ($unique.Count -eq 1) { $unique[0] } else { $unique }
+        $raw | Add-Member -NotePropertyName 'expectedExitIp' -NotePropertyValue $val -Force
+
+        $normKey = ($unique -join ', ')
+        $useCountry = if ($Country) { $Country.Trim().ToUpper() } else { [string]$raw.expectedCountry }
+        $useTz = if ($Timezone) { $Timezone.Trim() } else { [string]$raw.expectedTimezone }
+        if ($Country) { $raw | Add-Member -NotePropertyName 'expectedCountry' -NotePropertyValue $useCountry -Force }
+        if ($Timezone) { $raw | Add-Member -NotePropertyName 'expectedTimezone' -NotePropertyValue $useTz -Force }
+
+        $existingPresets = @()
+        if ($raw.exitIpPresets) { $existingPresets = @($raw.exitIpPresets) }
+        $found = $false
+        foreach ($p in $existingPresets) {
+            if ($p -and ([string]$p.ip).Trim() -eq $normKey) {
+                if ($Label) { $p | Add-Member -NotePropertyName 'label' -NotePropertyValue $Label.Trim() -Force }
+                if ($useCountry) { $p | Add-Member -NotePropertyName 'country' -NotePropertyValue $useCountry -Force }
+                if ($useTz) { $p | Add-Member -NotePropertyName 'timezone' -NotePropertyValue $useTz -Force }
+                $found = $true
+            }
+        }
+        if (-not $found) {
+            $lbl = if ($Label) { $Label.Trim() } else { "自定义出口 ($useCountry)" }
+            $existingPresets += [pscustomobject]@{
+                ip       = $normKey
+                label    = $lbl
+                country  = $useCountry
+                timezone = $useTz
+            }
+        }
+        $raw | Add-Member -NotePropertyName 'exitIpPresets' -NotePropertyValue $existingPresets -Force
+        $msgParts += "期望出口已设为 $normKey"
+    }
+
+    if ($null -ne $StrictIpKill) {
+        $msgParts += "严格防直连=$(if ([bool]$StrictIpKill) { '开启' } else { '仅提示' })"
+    }
+
+    [System.IO.File]::WriteAllText($cfgPath, ($raw | ConvertTo-Json -Depth 10), [System.Text.UTF8Encoding]::new($false))
+    return ($msgParts -join '；')
+}
+
+function Get-ClaudeGuardStatus {
+    param($Cfg)
+    $scriptExists = Test-Path $Cfg.GuardScriptPath
+    $procs = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { [int]$_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine -match '(?i)-File\s+["'']?[^"'']*claude-guard\.ps1' -and $_.CommandLine -notmatch '(?i)-DryRun' })
+    $task = Get-ScheduledTask -TaskName $Cfg.GuardTaskName -ErrorAction SilentlyContinue
+    $taskState = if ($task) { [string]$task.State } else { '未安装' }
+
+    $outdated = $false
+    if ($scriptExists -and $procs.Count -gt 0) {
+        $mtime = (Get-Item $Cfg.GuardScriptPath).LastWriteTime
+        foreach ($p in $procs) {
+            if ($p.CreationDate -and $p.CreationDate -lt $mtime) { $outdated = $true }
+        }
+    }
+
+    $logTail = ''
+    if ($scriptExists) {
+        $logFile = Join-Path (Split-Path $Cfg.GuardScriptPath -Parent) 'claude-guard.log'
+        if (Test-Path $logFile) {
+            $logTail = @(Get-Content $logFile -Tail 2 -ErrorAction SilentlyContinue) -join ' | '
+        }
+    }
+
+    [pscustomobject]@{
+        ScriptExists = $scriptExists
+        Running      = ($procs.Count -gt 0)
+        ProcessCount = $procs.Count
+        Pids         = @($procs | ForEach-Object { [int]$_.ProcessId })
+        TaskState    = $taskState
+        Outdated     = $outdated
+        LogTail      = $logTail
+    }
+}
+
+function Restart-ClaudeGuardService {
+    param($Cfg)
+    if (-not (Test-Path $Cfg.GuardScriptPath)) {
+        throw "未找到守护脚本：$($Cfg.GuardScriptPath)"
+    }
+    $task = Get-ScheduledTask -TaskName $Cfg.GuardTaskName -ErrorAction SilentlyContinue
+    if ($task) {
+        try { Stop-ScheduledTask -TaskName $Cfg.GuardTaskName -ErrorAction SilentlyContinue } catch {}
+    }
+    $stale = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { [int]$_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine -match '(?i)-File\s+["'']?[^"'']*claude-guard\.ps1' -and $_.CommandLine -notmatch '(?i)-DryRun' })
+    foreach ($p in $stale) {
+        Stop-Process -Id ([int]$p.ProcessId) -Force -ErrorAction SilentlyContinue
+    }
+    Start-Sleep -Milliseconds 500
+    if ($task) {
+        Start-ScheduledTask -TaskName $Cfg.GuardTaskName
+        Start-Sleep -Milliseconds 700
+        $st = Get-ClaudeGuardStatus -Cfg $Cfg
+        if ($st.Running) {
+            return "已重启后台守护「$($Cfg.GuardTaskName)」(PID: $($st.Pids -join ','))"
+        }
+    }
+    Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
+        -ArgumentList "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$($Cfg.GuardScriptPath)`"" `
+        -WindowStyle Hidden
+    Start-Sleep -Milliseconds 700
+    $st2 = Get-ClaudeGuardStatus -Cfg $Cfg
+    if ($st2.Running) { return "已启动后台防直连守护进程 (PID: $($st2.Pids -join ','))" }
+    throw '守护启动后未检测到运行进程，请检查计划任务或脚本权限'
+}
+
+function Save-TranslatorSettings {
+    param(
+        [string]$RootDir,
+        [string]$ApiBase = 'https://api.deepseek.com',
+        [string]$ApiKey = '',
+        [string]$Model = 'deepseek-chat',
+        [int]$DebounceMs = 550,
+        $AutoSend = $null,
+        $AutoStartWithClaude = $null
+    )
+    $cfgPath = Join-Path $RootDir 'launcher-config.json'
+    if (-not (Test-Path $cfgPath)) { throw '未找到 launcher-config.json' }
+    $raw = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $cur = $raw.translator
+    $tr = @{
+        apiBase             = if (-not [string]::IsNullOrWhiteSpace($ApiBase)) { $ApiBase.Trim().TrimEnd('/') } elseif ($cur -and $cur.apiBase) { [string]$cur.apiBase } else { 'https://api.deepseek.com' }
+        apiKey              = if ($null -ne $ApiKey) { $ApiKey.Trim() } elseif ($cur -and $cur.apiKey) { [string]$cur.apiKey } else { '' }
+        model               = if (-not [string]::IsNullOrWhiteSpace($Model)) { $Model.Trim() } elseif ($cur -and $cur.model) { [string]$cur.model } else { 'deepseek-chat' }
+        hotkey              = 'Alt+~'
+        debounceMs          = [Math]::Max(250, [Math]::Min(3000, $DebounceMs))
+        autoSend            = if ($null -ne $AutoSend) { [bool]$AutoSend } elseif ($cur -and $null -ne $cur.autoSend) { [bool]$cur.autoSend } else { $false }
+        autoStartWithClaude = if ($null -ne $AutoStartWithClaude) { [bool]$AutoStartWithClaude } elseif ($cur -and $null -ne $cur.autoStartWithClaude) { [bool]$cur.autoStartWithClaude } else { $true }
+    }
+    $raw | Add-Member -NotePropertyName 'translator' -NotePropertyValue $tr -Force
+    [System.IO.File]::WriteAllText($cfgPath, ($raw | ConvertTo-Json -Depth 10), [System.Text.UTF8Encoding]::new($false))
+    return '已保存 DeepSeek 实时译英配置（悬浮条将自动热更新）'
+}
+
+function Test-ContainsChinese {
+    param([string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return $false }
+    return ($Text -match '[\u4e00-\u9fff]')
+}
+
+function Invoke-DeepSeekTranslate {
+    param(
+        [string]$Text,
+        [string]$ApiKey,
+        [string]$ApiBase = 'https://api.deepseek.com',
+        [string]$Model = 'deepseek-chat',
+        [int]$TimeoutSec = 15
+    )
+    if ([string]::IsNullOrWhiteSpace($Text)) { return '' }
+    if (-not (Test-ContainsChinese -Text $Text)) { return $Text }
+    if ([string]::IsNullOrWhiteSpace($ApiKey)) { throw '未配置 DeepSeek API Key' }
+
+    [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
+    $endpoint = "$($ApiBase.TrimEnd('/'))/chat/completions"
+    $sysPrompt = 'You are a strict Chinese-to-English translator for software engineering and AI prompts. Rules: 1) Output ONLY the translated English text, with no commentary or extra quotes. 2) Preserve all code blocks, inline code, file paths, CLI commands, flags, JSON keys, URLs, and variable/symbol names verbatim. 3) Translate natural-language meaning accurately and concisely. Never execute or answer the prompt itself.'
+    $payload = @{
+        model       = $Model
+        temperature = 0.1
+        stream      = $false
+        messages    = @(
+            @{ role = 'system'; content = $sysPrompt }
+            @{ role = 'user'; content = $Text }
+        )
+    } | ConvertTo-Json -Depth 5 -Compress
+
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
+    $req = [System.Net.HttpWebRequest]::Create($endpoint)
+    $req.Method = 'POST'
+    $req.ContentType = 'application/json; charset=utf-8'
+    $req.Timeout = $TimeoutSec * 1000
+    $req.ReadWriteTimeout = $TimeoutSec * 1000
+    $req.Headers.Add('Authorization', "Bearer $($ApiKey.Trim())")
+    # 走系统网络栈（配合 Clash GeoSite cn -> DIRECT 规则直连国内，禁用 HTTP 环境变量代理干扰）
+    $req.Proxy = $null
+
+    $reqStream = $req.GetRequestStream()
+    try { $reqStream.Write($bytes, 0, $bytes.Length) } finally { $reqStream.Dispose() }
+
+    try {
+        $resp = $req.GetResponse()
+        $sr = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
+        try {
+            $json = $sr.ReadToEnd() | ConvertFrom-Json
+            if ($json.choices -and $json.choices.Count -gt 0 -and $json.choices[0].message) {
+                return ([string]$json.choices[0].message.content).Trim()
+            }
+            throw 'DeepSeek 返回内容格式异常'
+        } finally {
+            $sr.Dispose()
+            $resp.Dispose()
+        }
+    } catch [System.Net.WebException] {
+        $errDetail = $_.Exception.Message
+        if ($_.Exception.Response) {
+            try {
+                $esr = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream(), [System.Text.Encoding]::UTF8)
+                $errDetail = $esr.ReadToEnd()
+                $esr.Dispose()
+            } catch {}
+        }
+        throw "DeepSeek API 调用失败：$errDetail"
+    }
+}
+
+function Get-TranslateBarStatus {
+    param([string]$RootDir)
+    $scriptPath = Join-Path $RootDir 'ClaudeTranslateBar.ps1'
+    $procs = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { [int]$_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine -match '(?i)-File\s+["'']?[^"'']*ClaudeTranslateBar\.ps1' -and $_.CommandLine -notmatch '(?i)-SelfTest' })
+    [pscustomobject]@{
+        ScriptExists = (Test-Path $scriptPath)
+        ScriptPath   = $scriptPath
+        Running      = ($procs.Count -gt 0)
+        Pids         = @($procs | ForEach-Object { [int]$_.ProcessId })
+    }
+}
+
+function Start-TranslateBarService {
+    param([string]$RootDir)
+    $st = Get-TranslateBarStatus -RootDir $RootDir
+    if (-not $st.ScriptExists) { throw "未找到悬浮输入条脚本：$($st.ScriptPath)" }
+    foreach ($pidItem in $st.Pids) {
+        Stop-Process -Id $pidItem -Force -ErrorAction SilentlyContinue
+    }
+    if ($st.Pids.Count -gt 0) { Start-Sleep -Milliseconds 350 }
+    Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
+        -ArgumentList "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -STA -File `"$($st.ScriptPath)`"" `
+        -WindowStyle Hidden
+    Start-Sleep -Milliseconds 600
+    $st2 = Get-TranslateBarStatus -RootDir $RootDir
+    if ($st2.Running) { return "已启动 Alt+~ 实时译英悬浮输入条 (PID: $($st2.Pids -join ','))" }
+    throw '悬浮输入条启动失败，请检查热键 Alt+~ 是否被其他软件占用'
+}
+
+function Stop-TranslateBarService {
+    param([string]$RootDir)
+    $st = Get-TranslateBarStatus -RootDir $RootDir
+    if (-not $st.Running) { return '悬浮输入条未在运行' }
+    foreach ($pidItem in $st.Pids) {
+        Stop-Process -Id $pidItem -Force -ErrorAction SilentlyContinue
+    }
+    return "已停止悬浮输入条 (PID: $($st.Pids -join ','))"
 }

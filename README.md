@@ -1,10 +1,10 @@
-# Claude Safe Launcher v2.0 (Claude 安全环境工具箱)
+# Claude Safe Launcher v2.1 (Claude 安全环境工具箱)
 
-一个专为 Windows 打造的 **Fail-Closed（一票否决制）Claude 安全环境检测、IP 深度体检与一键配置工具箱**（含三标签页现代深色 WPF 桌面 GUI 与 CLI 脚本）。
+一个专为 Windows 打造的 **Fail-Closed（一票否决制）Claude 安全环境检测、IP 深度体检、防直连守护与全局 AI 实时译英工具箱**（含四标签页现代深色 WPF 桌面 GUI、`Alt + ~` 全局实时译英悬浮输入条与 CLI 脚本）。
 
 ---
 
-## 三大核心模块
+## 四大核心模块
 
 ### 1. 安全门禁与启动（17 项一票否决）
 在启动 Claude Desktop、独立隔离版 Chrome 或 Claude Code CLI 之前，强制校验以下全部条件，**任意一项异常即锁定禁止启动**：
@@ -31,6 +31,12 @@
 - **一键禁用物理网卡 IPv6 与 IPv4 转发**：自动拉起管理员 UAC 一键清理物理网卡 `ms_tcpip6` 与异常转发。
 - **一键安全备份并清理旧账号残留**：停止 Claude 进程，归档备份历史会话、`.claude.json` 与指纹存储后恢复洁净状态（保留用户 `Skills`、`Agents`、`CLAUDE.md`、`MCP` 配置与大体积离线虚拟机镜像）。
 - **一键导出 Clash Verge 防泄漏脚本模板**：导出 `clash-verge-claude-guard.example.js`，锁定 Claude 全系与伴随域名走 AI 组 DoH 解析。
+- **出口 IP 预设管理与防直连守护联动**：支持配置多组 Claude 允许出口 IP 预设（支持逗号分隔多 IP），并与后台防直连守护脚本（`guardScriptPath`）热联动；支持非白名单 IP 严格拦截（覆盖 Claude Desktop、Claude Code CLI 与隔离 Chrome）。
+
+### 4. AI 实时译英悬浮输入条（全局 `Alt + ~`）
+- **全局热键呼出**：在任何软件（Claude Desktop、隔离 Chrome、Claude Code 终端、编辑器或聊天工具）中按 **`Alt + ~`**，即在当前窗口前方弹出极简悬浮输入条并记住原窗口焦点。
+- **保留本地中文输入习惯 + 停顿自动译英**：继续使用微软拼音 / 搜狗等系统输入法打中文，停顿约 `550 ms`（可调）自动调用 DeepSeek API（`deepseek-chat`）流式/快速预览英文；**严格保留代码块、文件路径、命令参数、JSON 与变量名**。
+- **确认后再发送**：按下 `Enter` 自动隐藏输入条并将英文粘贴回原输入框（默认 `autoSend: false`，由你确认无误后再按回车发送；支持 `Shift + Enter` 换行与可选自动发送）。
 
 ---
 
@@ -54,8 +60,9 @@
 
 | 文件 | 说明 |
 | :--- | :--- |
-| `ClaudeLauncher.Core.ps1` | 共享核心模块（配置加载、17 项门禁、IP 深度体检、环境配置与清理函数） |
-| `ClaudeLauncher-GUI.ps1` | 三标签页深色 WPF 桌面工具箱（支持 `-SelfTest`） |
+| `ClaudeLauncher.Core.ps1` | 共享核心模块（配置加载、17 项门禁、IP 深度体检、环境配置、IP 预设管理与 DeepSeek 翻译） |
+| `ClaudeLauncher-GUI.ps1` | 四标签页深色 WPF 桌面工具箱（支持 `-SelfTest`） |
+| `ClaudeTranslateBar.ps1` | 全局 `Alt + ~` 悬浮 AI 实时译英输入条（支持 `-SelfTest`） |
 | `Launch-Claude.ps1` | CLI 命令行模式（支持 `-CheckOnly`、`-IpCheck`、`-Target`） |
 | `Install-Shortcuts.ps1` | 一键初始化隔离 Chrome 与桌面/开始菜单快捷方式 |
 | `Run-GUI.vbs` | 无黑框静默启动桌面工具 |

@@ -24,10 +24,37 @@ $CheckDefs = Get-PreflightDefinitions -Cfg $Cfg
 [xml]$XAML = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Claude 安全环境工具箱 v2.0" Height="780" Width="820" MinHeight="680" MinWidth="720"
+        Title="Claude 安全环境工具箱 v2.1" Height="820" Width="850" MinHeight="700" MinWidth="740"
         WindowStartupLocation="CenterScreen" Background="#121418" Foreground="#ECEEF2"
         FontFamily="Microsoft YaHei UI, Segoe UI" ResizeMode="CanResizeWithGrip">
     <Window.Resources>
+        <Style TargetType="TextBox" x:Key="DarkInput">
+            <Setter Property="Background" Value="#121418"/>
+            <Setter Property="Foreground" Value="#ECEEF2"/>
+            <Setter Property="CaretBrush" Value="#ECEEF2"/>
+            <Setter Property="BorderBrush" Value="#2E3646"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style TargetType="ComboBox" x:Key="DarkCombo">
+            <Setter Property="Background" Value="#121418"/>
+            <Setter Property="Foreground" Value="#ECEEF2"/>
+            <Setter Property="BorderBrush" Value="#2E3646"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ComboBoxItem">
+                        <Setter Property="Background" Value="#1A1E26"/>
+                        <Setter Property="Foreground" Value="#ECEEF2"/>
+                        <Setter Property="Padding" Value="8,5"/>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="Button" x:Key="BaseBtn">
             <Setter Property="Foreground" Value="#FFFFFF"/>
             <Setter Property="FontSize" Value="13"/>
@@ -103,9 +130,10 @@ $CheckDefs = Get-PreflightDefinitions -Cfg $Cfg
         <!-- 导航切换栏 -->
         <Border Grid.Row="1" Background="#171A21" BorderBrush="#262B36" BorderThickness="1" CornerRadius="9" Padding="4" Margin="0,0,0,14">
             <StackPanel Orientation="Horizontal">
-                <Button x:Name="TabBtnGate"  Content="1. 安全门禁与启动" Style="{StaticResource TabBtn}" Background="#2B3445" Foreground="#FFFFFF" Margin="0,0,4,0"/>
-                <Button x:Name="TabBtnIp"    Content="2. IP 深度体检"      Style="{StaticResource TabBtn}" Margin="0,0,4,0"/>
-                <Button x:Name="TabBtnSetup" Content="3. 一键环境配置"    Style="{StaticResource TabBtn}"/>
+                <Button x:Name="TabBtnGate"  Content="1. 安全门禁与启动"      Style="{StaticResource TabBtn}" Background="#2B3445" Foreground="#FFFFFF" Margin="0,0,4,0"/>
+                <Button x:Name="TabBtnIp"    Content="2. IP 深度体检"           Style="{StaticResource TabBtn}" Margin="0,0,4,0"/>
+                <Button x:Name="TabBtnSetup" Content="3. 一键环境配置"         Style="{StaticResource TabBtn}" Margin="0,0,4,0"/>
+                <Button x:Name="TabBtnTrans" Content="4. AI 实时译英 (Alt+~)"  Style="{StaticResource TabBtn}"/>
             </StackPanel>
         </Border>
 
@@ -113,12 +141,13 @@ $CheckDefs = Get-PreflightDefinitions -Cfg $Cfg
         <Grid x:Name="ViewGate" Grid.Row="2" Visibility="Visible">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
             <Border x:Name="BannerBorder" Grid.Row="0" Background="#1D222C" BorderBrush="#2E3646" BorderThickness="1"
-                    CornerRadius="10" Padding="14,11" Margin="0,0,0,12">
+                    CornerRadius="10" Padding="14,11" Margin="0,0,0,10">
                 <DockPanel>
                     <Border x:Name="BadgeBorder" DockPanel.Dock="Left" Background="#3B311B" CornerRadius="6" Padding="10,4" Margin="0,0,12,0" VerticalAlignment="Center">
                         <TextBlock x:Name="BadgeText" Text="检测中" FontSize="12" FontWeight="Bold" Foreground="#F5B942"/>
@@ -130,13 +159,34 @@ $CheckDefs = Get-PreflightDefinitions -Cfg $Cfg
                 </DockPanel>
             </Border>
 
-            <Border Grid.Row="1" Background="#171A21" BorderBrush="#262B36" BorderThickness="1" CornerRadius="10" Padding="8">
+            <!-- Claude 出口 IP 选择与运行中防直连守护控制条 -->
+            <Border Grid.Row="1" Background="#171A21" BorderBrush="#262B36" BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,0,0,10">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border x:Name="GuardBadge" Background="#1A3829" CornerRadius="6" Padding="8,4" Margin="0,0,8,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="GuardBadgeText" Text="守护检测中" FontSize="11.5" FontWeight="SemiBold" Foreground="#4ADE80"/>
+                        </Border>
+                        <CheckBox x:Name="ChkStrictKill" Content="非白名单强杀" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  ToolTip="运行中只要发现切换到直连或非当前所选 IP，2~3 秒内结束 Desktop/CLI/隔离 Chrome"/>
+                        <Button x:Name="BtnRestartGuard" Content="重启守护" Style="{StaticResource BaseBtn}" Background="#2A3140" Padding="10,6" FontSize="12"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Claude IP:" FontSize="12.5" FontWeight="SemiBold" Foreground="#C5CDD9" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <ComboBox x:Name="CmbExitPreset" Style="{StaticResource DarkCombo}" Width="210" Margin="0,0,6,0" Foreground="#111111"/>
+                        <TextBox x:Name="TxtExitIp" Style="{StaticResource DarkInput}" Width="145" Margin="0,0,6,0" ToolTip="支持输入单个或多个 IPv4（逗号分隔）"/>
+                        <Button x:Name="BtnApplyExitIp" Content="应用" Style="{StaticResource BaseBtn}" Background="#2A8F6B" Padding="11,6" FontSize="12"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <Border Grid.Row="2" Background="#171A21" BorderBrush="#262B36" BorderThickness="1" CornerRadius="10" Padding="8">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel x:Name="CheckListPanel"/>
                 </ScrollViewer>
             </Border>
 
-            <Grid Grid.Row="2" Margin="0,12,0,0">
+            <Grid Grid.Row="3" Margin="0,12,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="10"/>
@@ -191,6 +241,39 @@ $CheckDefs = Get-PreflightDefinitions -Cfg $Cfg
 
             <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="SetupPanel">
+                    <!-- 卡片 0: Claude 出口 IP 预设管理与防直连守护 -->
+                    <Border Background="#171A21" BorderBrush="#262B36" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,10">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button x:Name="BtnSavePreset" Content="保存预设并启用" Style="{StaticResource BaseBtn}" Background="#2A8F6B" Padding="12,7" FontSize="12" Margin="0,0,6,0"/>
+                                    <Button x:Name="BtnDelPreset" Content="删除当前预设" Style="{StaticResource BaseBtn}" Background="#3A252B" Padding="10,7" FontSize="12"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="Claude 出口 IP 预设管理 &amp; 运行中防直连守护" FontSize="14" FontWeight="Bold" Foreground="#F5F7FA"/>
+                                    <TextBlock Text="配置多个允许的家宽/节点 IP（与后台防直连守护实时联动，改后 2 秒内自动生效；覆盖 Desktop / CLI / 隔离 Chrome）。"
+                                               FontSize="12" Foreground="#949EAE" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <Grid Margin="0,2,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="80"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="180"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="TxtPresetIp" Grid.Column="0" Style="{StaticResource DarkInput}" ToolTip="IP 地址（多个可用逗号分隔）"/>
+                                <TextBox x:Name="TxtPresetLabel" Grid.Column="2" Style="{StaticResource DarkInput}" ToolTip="备注名，如：美国德州家宽 / 备用家宽"/>
+                                <TextBox x:Name="TxtPresetCountry" Grid.Column="4" Style="{StaticResource DarkInput}" Text="$($Cfg.ExpectedCountry)" ToolTip="国家代码，如 US"/>
+                                <TextBox x:Name="TxtPresetTz" Grid.Column="6" Style="{StaticResource DarkInput}" Text="$($Cfg.ExpectedTimezone)" ToolTip="Windows 时区名"/>
+                            </Grid>
+                            <TextBlock x:Name="SetupGuardDetail" Text="守护状态：检查中..." FontSize="11.5" Foreground="#8C95A6"/>
+                        </StackPanel>
+                    </Border>
+
                     <!-- 卡片 1 -->
                     <Border Background="#171A21" BorderBrush="#262B36" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,10">
                         <DockPanel>
@@ -269,6 +352,100 @@ $CheckDefs = Get-PreflightDefinitions -Cfg $Cfg
                 <TextBlock x:Name="SetupStatusText" Text="操作日志：准备就绪" FontSize="12" Foreground="#A6B0BE" TextWrapping="Wrap"/>
             </Border>
         </Grid>
+
+        <!-- View 4: AI 实时译英 (Alt+~) -->
+        <Grid x:Name="ViewTrans" Grid.Row="2" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Background="#1D222C" BorderBrush="#2E3646" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,12">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnStartBar" Content="开启/重启悬浮条" Style="{StaticResource BaseBtn}" Background="#2A8F6B" Padding="12,7" FontSize="12" Margin="0,0,8,0"/>
+                        <Button x:Name="BtnStopBar"  Content="停止悬浮条"      Style="{StaticResource BaseBtn}" Background="#3A252B" Padding="12,7" FontSize="12"/>
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="悬浮 AI 实时译英输入条" FontSize="14" FontWeight="Bold" Foreground="#F0F2F5"/>
+                            <Border x:Name="BarBadge" Background="#252B36" CornerRadius="5" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="BarBadgeText" Text="未运行" FontSize="11.5" FontWeight="SemiBold" Foreground="#94A3B8"/>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="全局快捷键 Alt + ~ 呼出，保留搜狗/微软拼音打字手感，停顿自动译英，Enter 粘贴到原窗口由你确认发送"
+                                   FontSize="12" Foreground="#949EAE" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <Border Background="#171A21" BorderBrush="#262B36" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="DeepSeek 接口与翻译设置" FontSize="14" FontWeight="Bold" Foreground="#F5F7FA" Margin="0,0,0,10"/>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="DeepSeek API Key" FontSize="12.5" Foreground="#C5CDD9" VerticalAlignment="Center"/>
+                                <PasswordBox x:Name="PwdDeepSeekKey" Grid.Column="1" Background="#121418" Foreground="#ECEEF2" CaretBrush="#ECEEF2"
+                                             BorderBrush="#2E3646" BorderThickness="1" Padding="8,6" FontSize="12.5"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="80"/>
+                                    <ColumnDefinition Width="140"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="API 地址 (Base URL)" FontSize="12.5" Foreground="#C5CDD9" VerticalAlignment="Center"/>
+                                <TextBox x:Name="TxtTransApiBase" Grid.Column="1" Style="{StaticResource DarkInput}" Text="https://api.deepseek.com"/>
+                                <TextBlock Grid.Column="3" Text="模型" FontSize="12.5" Foreground="#C5CDD9" VerticalAlignment="Center"/>
+                                <TextBox x:Name="TxtTransModel" Grid.Column="4" Style="{StaticResource DarkInput}" Text="deepseek-chat"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="100"/>
+                                    <ColumnDefinition Width="18"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="停顿预览延迟 (ms)" FontSize="12.5" Foreground="#C5CDD9" VerticalAlignment="Center"/>
+                                <TextBox x:Name="TxtTransDebounce" Grid.Column="1" Style="{StaticResource DarkInput}" Text="550"/>
+                                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <CheckBox x:Name="ChkTransAutoStart" Content="启动 Claude 时自动开启 Alt+~" Foreground="#CBD5E1" FontSize="12" Margin="0,0,16,0" IsChecked="True"/>
+                                    <CheckBox x:Name="ChkTransAutoSend"  Content="粘贴后自动按回车发送" Foreground="#CBD5E1" FontSize="12"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="BtnSaveTrans" Content="保存设置并热同步" Style="{StaticResource BaseBtn}" Background="#2E6CE6" Padding="14,8" FontSize="12.5" Margin="0,0,10,0"/>
+                                <Button x:Name="BtnTestTrans" Content="测试 DeepSeek 翻译连通性" Style="{StaticResource BaseBtn}" Background="#2A3140" Padding="14,8" FontSize="12.5"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="#171A21" BorderBrush="#262B36" BorderThickness="1" CornerRadius="10" Padding="14">
+                        <StackPanel>
+                            <TextBlock Text="使用说明与防泄露机制" FontSize="13.5" FontWeight="SemiBold" Foreground="#F5F7FA" Margin="0,0,0,6"/>
+                            <TextBlock FontSize="12" Foreground="#949EAE" TextWrapping="Wrap" LineHeight="20"
+                                       Text="1. 按 Alt + ~ 在 Claude Desktop、隔离 Chrome 或 Claude Code 中呼出悬浮输入条，用系统中文输入法正常输入；&#x0A;2. 停顿约 0.55 秒后下方自动显示地道英文预览（严格保留代码块、路径、命令与标识符）；&#x0A;3. 按 Enter 立即将译文粘贴进刚才的输入框，由你亲自确认后再按回车发送；按 Shift+Enter 可换行，Esc 隐藏；&#x0A;4. api.deepseek.com 走国内直连 DIRECT，不经过美国家宽节点，不注入官方客户端进程。"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <Border Grid.Row="2" Background="#171A21" BorderBrush="#262B36" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,10,0,0">
+                <TextBlock x:Name="TransStatusText" Text="状态：配置完 API Key 后点击「开启/重启悬浮条」，随时按 Alt + ~ 即可使用" FontSize="12" Foreground="#A6B0BE" TextWrapping="Wrap"/>
+            </Border>
+        </Grid>
     </Grid>
 </Window>
 "@
@@ -293,11 +470,20 @@ $BtnRecheck     = $Window.FindName('BtnRecheck')
 $TabBtnGate     = $Window.FindName('TabBtnGate')
 $TabBtnIp       = $Window.FindName('TabBtnIp')
 $TabBtnSetup    = $Window.FindName('TabBtnSetup')
+$TabBtnTrans    = $Window.FindName('TabBtnTrans')
 $ViewGate       = $Window.FindName('ViewGate')
 $ViewIp         = $Window.FindName('ViewIp')
 $ViewSetup      = $Window.FindName('ViewSetup')
+$ViewTrans      = $Window.FindName('ViewTrans')
 
 $CheckListPanel = $Window.FindName('CheckListPanel')
+$CmbExitPreset  = $Window.FindName('CmbExitPreset')
+$TxtExitIp      = $Window.FindName('TxtExitIp')
+$BtnApplyExitIp = $Window.FindName('BtnApplyExitIp')
+$ChkStrictKill  = $Window.FindName('ChkStrictKill')
+$GuardBadge     = $Window.FindName('GuardBadge')
+$GuardBadgeText = $Window.FindName('GuardBadgeText')
+$BtnRestartGuard = $Window.FindName('BtnRestartGuard')
 $BannerBorder   = $Window.FindName('BannerBorder')
 $BadgeBorder    = $Window.FindName('BadgeBorder')
 $BadgeText      = $Window.FindName('BadgeText')
@@ -316,6 +502,13 @@ $BtnApplyIpToCfg = $Window.FindName('BtnApplyIpToCfg')
 $BtnCopyIpReport = $Window.FindName('BtnCopyIpReport')
 
 $SetupStatusText = $Window.FindName('SetupStatusText')
+$SetupGuardDetail = $Window.FindName('SetupGuardDetail')
+$TxtPresetIp      = $Window.FindName('TxtPresetIp')
+$TxtPresetLabel   = $Window.FindName('TxtPresetLabel')
+$TxtPresetCountry = $Window.FindName('TxtPresetCountry')
+$TxtPresetTz      = $Window.FindName('TxtPresetTz')
+$BtnSavePreset    = $Window.FindName('BtnSavePreset')
+$BtnDelPreset     = $Window.FindName('BtnDelPreset')
 $BtnSetupAll     = $Window.FindName('BtnSetupAll')
 $BtnSetupTz      = $Window.FindName('BtnSetupTz')
 $BtnSetupNet     = $Window.FindName('BtnSetupNet')
@@ -323,12 +516,27 @@ $BtnSetupChrome  = $Window.FindName('BtnSetupChrome')
 $BtnSetupClean   = $Window.FindName('BtnSetupClean')
 $BtnExportClash  = $Window.FindName('BtnExportClash')
 
+$BarBadge          = $Window.FindName('BarBadge')
+$BarBadgeText      = $Window.FindName('BarBadgeText')
+$BtnStartBar       = $Window.FindName('BtnStartBar')
+$BtnStopBar        = $Window.FindName('BtnStopBar')
+$PwdDeepSeekKey    = $Window.FindName('PwdDeepSeekKey')
+$TxtTransApiBase   = $Window.FindName('TxtTransApiBase')
+$TxtTransModel     = $Window.FindName('TxtTransModel')
+$TxtTransDebounce  = $Window.FindName('TxtTransDebounce')
+$ChkTransAutoStart = $Window.FindName('ChkTransAutoStart')
+$ChkTransAutoSend  = $Window.FindName('ChkTransAutoSend')
+$BtnSaveTrans      = $Window.FindName('BtnSaveTrans')
+$BtnTestTrans      = $Window.FindName('BtnTestTrans')
+$TransStatusText   = $Window.FindName('TransStatusText')
+
 function Switch-Tab([string]$Name) {
     $ViewGate.Visibility  = if ($Name -eq 'Gate')  { 'Visible' } else { 'Collapsed' }
     $ViewIp.Visibility    = if ($Name -eq 'Ip')    { 'Visible' } else { 'Collapsed' }
     $ViewSetup.Visibility = if ($Name -eq 'Setup') { 'Visible' } else { 'Collapsed' }
+    $ViewTrans.Visibility = if ($Name -eq 'Trans') { 'Visible' } else { 'Collapsed' }
 
-    foreach ($pair in @(@($TabBtnGate, 'Gate'), @($TabBtnIp, 'Ip'), @($TabBtnSetup, 'Setup'))) {
+    foreach ($pair in @(@($TabBtnGate, 'Gate'), @($TabBtnIp, 'Ip'), @($TabBtnSetup, 'Setup'), @($TabBtnTrans, 'Trans'))) {
         if ($pair[1] -eq $Name) {
             $pair[0].Background = Brush '#2B3445'
             $pair[0].Foreground = Brush '#FFFFFF'
@@ -341,6 +549,7 @@ function Switch-Tab([string]$Name) {
 $TabBtnGate.Add_Click({ Switch-Tab 'Gate' })
 $TabBtnIp.Add_Click({ Switch-Tab 'Ip' })
 $TabBtnSetup.Add_Click({ Switch-Tab 'Setup' })
+$TabBtnTrans.Add_Click({ Refresh-TranslatorControls; Switch-Tab 'Trans' })
 
 # 构建 Tab1 列表行
 $RowRefs = @{}
@@ -584,7 +793,143 @@ $Timer.Add_Tick({
 })
 
 # 事件绑定
-$BtnRecheck.Add_Click({ Start-GateChecks })
+function Refresh-GuardAndIpControls {
+    $script:Cfg = Get-LauncherConfig -RootDir $PSScriptRoot
+    $script:SuppressComboEvent = $true
+    try {
+        $CmbExitPreset.Items.Clear()
+        $curKey = ($Cfg.AllowedIps -join ', ')
+        $matchIdx = -1
+        for ($i = 0; $i -lt $Cfg.ExitIpPresets.Count; $i++) {
+            $p = $Cfg.ExitIpPresets[$i]
+            $item = New-Object System.Windows.Controls.ComboBoxItem
+            $item.Content = "$($p.Ip) · $($p.Label)"
+            $item.Tag = $p
+            [void]$CmbExitPreset.Items.Add($item)
+            if ($p.Ip -eq $curKey) { $matchIdx = $i }
+        }
+        $customItem = New-Object System.Windows.Controls.ComboBoxItem
+        $customItem.Content = '自定义输入...'
+        $customItem.Tag = $null
+        [void]$CmbExitPreset.Items.Add($customItem)
+        $CmbExitPreset.SelectedIndex = if ($matchIdx -ge 0) { $matchIdx } else { $CmbExitPreset.Items.Count - 1 }
+        $TxtExitIp.Text = $curKey
+        $ChkStrictKill.IsChecked = $Cfg.GuardStrictIpKill
+
+        $TxtPresetIp.Text = $curKey
+        $TxtPresetLabel.Text = if ($matchIdx -ge 0) { $Cfg.ExitIpPresets[$matchIdx].Label } else { '自定义出口' }
+        $TxtPresetCountry.Text = $Cfg.ExpectedCountry
+        $TxtPresetTz.Text = $Cfg.ExpectedTimezone
+    } finally {
+        $script:SuppressComboEvent = $false
+    }
+
+    $gs = Get-ClaudeGuardStatus -Cfg $Cfg
+    if (-not $gs.ScriptExists) {
+        $GuardBadge.Background = Brush '#3B311B'; $GuardBadgeText.Foreground = Brush '#FBBF24'
+        $GuardBadgeText.Text = '未找到守护脚本'
+        $SetupGuardDetail.Text = "守护状态：未找到 $($Cfg.GuardScriptPath)"
+    } elseif ($gs.Running -and $gs.Outdated) {
+        $GuardBadge.Background = Brush '#3B311B'; $GuardBadgeText.Foreground = Brush '#FBBF24'
+        $GuardBadgeText.Text = '旧版运行中 · 需重启'
+        $SetupGuardDetail.Text = "守护状态：旧进程 PID $($gs.Pids -join ',') 尚未加载新版脚本，请点「重启守护」 | 最近日志：$($gs.LogTail)"
+    } elseif ($gs.Running) {
+        $GuardBadge.Background = Brush '#1A3829'; $GuardBadgeText.Foreground = Brush '#4ADE80'
+        $GuardBadgeText.Text = if ($Cfg.GuardStrictIpKill) { '守护运行中 · 严格拦截' } else { '守护运行中 · 仅提示' }
+        $SetupGuardDetail.Text = "守护状态：运行中 (PID $($gs.Pids -join ','), 任务 $($gs.TaskState)) | 最近日志：$($gs.LogTail)"
+    } else {
+        $GuardBadge.Background = Brush '#421C22'; $GuardBadgeText.Foreground = Brush '#F87171'
+        $GuardBadgeText.Text = '防直连守护未运行'
+        $SetupGuardDetail.Text = "守护状态：未运行 (任务 $($gs.TaskState))，建议立即点击「重启守护」"
+    }
+    Refresh-TranslatorControls
+}
+
+function Refresh-TranslatorControls {
+    $tr = (Get-LauncherConfig -RootDir $PSScriptRoot).Translator
+    $PwdDeepSeekKey.Password   = $tr.ApiKey
+    $TxtTransApiBase.Text      = $tr.ApiBase
+    $TxtTransModel.Text        = $tr.Model
+    $TxtTransDebounce.Text     = [string]$tr.DebounceMs
+    $ChkTransAutoStart.IsChecked = $tr.AutoStartWithClaude
+    $ChkTransAutoSend.IsChecked  = $tr.AutoSend
+
+    $bs = Get-TranslateBarStatus -RootDir $PSScriptRoot
+    if ($bs.Running) {
+        $BarBadge.Background = Brush '#1A3829'; $BarBadgeText.Foreground = Brush '#4ADE80'
+        $BarBadgeText.Text = "运行中 (PID $($bs.Pids -join ','))"
+    } else {
+        $BarBadge.Background = Brush '#252B36'; $BarBadgeText.Foreground = Brush '#94A3B8'
+        $BarBadgeText.Text = '未运行'
+    }
+}
+
+$CmbExitPreset.Add_SelectionChanged({
+    if ($script:SuppressComboEvent) { return }
+    $sel = $CmbExitPreset.SelectedItem
+    if ($sel -and $sel.Tag) {
+        $p = $sel.Tag
+        $TxtExitIp.Text = $p.Ip
+        $TxtPresetIp.Text = $p.Ip
+        $TxtPresetLabel.Text = $p.Label
+        if ($p.Country) { $TxtPresetCountry.Text = $p.Country }
+        if ($p.Timezone) { $TxtPresetTz.Text = $p.Timezone }
+    }
+})
+
+$BtnApplyExitIp.Add_Click({
+    try {
+        $sel = $CmbExitPreset.SelectedItem
+        $c = ''; $tz = ''; $lbl = ''
+        if ($sel -and $sel.Tag -and $sel.Tag.Ip -eq $TxtExitIp.Text.Trim()) {
+            $c = $sel.Tag.Country; $tz = $sel.Tag.Timezone; $lbl = $sel.Tag.Label
+        }
+        $msg = Save-LauncherExitSettings -RootDir $PSScriptRoot -ExitIpInput $TxtExitIp.Text -Label $lbl -Country $c -Timezone $tz -StrictIpKill ([bool]$ChkStrictKill.IsChecked)
+        Refresh-GuardAndIpControls
+        $BannerSub.Text = "$msg（后台防直连守护已同步），正在重新检测..."
+        Start-GateChecks
+    } catch {
+        [System.Windows.MessageBox]::Show($_.Exception.Message, '出口 IP 格式错误', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
+    }
+})
+
+$ChkStrictKill.Add_Click({
+    try {
+        $null = Save-LauncherExitSettings -RootDir $PSScriptRoot -StrictIpKill ([bool]$ChkStrictKill.IsChecked)
+        Refresh-GuardAndIpControls
+    } catch {}
+})
+
+$BtnRestartGuard.Add_Click({
+    try {
+        $msg = Restart-ClaudeGuardService -Cfg (Get-LauncherConfig -RootDir $PSScriptRoot)
+        Refresh-GuardAndIpControls
+        $BannerSub.Text = $msg
+        $SetupStatusText.Foreground = Brush '#4ADE80'
+        $SetupStatusText.Text = "完成：$msg"
+    } catch {
+        [System.Windows.MessageBox]::Show($_.Exception.Message, '守护控制异常', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
+    }
+})
+
+$BtnSavePreset.Add_Click({
+    Run-SetupAction '保存并切换 Claude 出口 IP 预设' {
+        $msg = Save-LauncherExitSettings -RootDir $PSScriptRoot -ExitIpInput $TxtPresetIp.Text -Label $TxtPresetLabel.Text -Country $TxtPresetCountry.Text -Timezone $TxtPresetTz.Text -StrictIpKill ([bool]$ChkStrictKill.IsChecked)
+        Refresh-GuardAndIpControls
+        $msg
+    }
+})
+
+$BtnDelPreset.Add_Click({
+    Run-SetupAction '删除当前出口 IP 预设' {
+        if ($Cfg.ExitIpPresets.Count -le 1) { throw '至少保留一条预设出口' }
+        $msg = Save-LauncherExitSettings -RootDir $PSScriptRoot -RemovePresetIp $TxtPresetIp.Text
+        Refresh-GuardAndIpControls
+        $msg
+    }
+})
+
+$BtnRecheck.Add_Click({ Refresh-GuardAndIpControls; Start-GateChecks })
 $BtnOpenCfg.Add_Click({
     if (Get-Command code -ErrorAction SilentlyContinue) { Start-Process 'code' -ArgumentList "`"$($Cfg.ConfigPath)`"" }
     else { Start-Process 'notepad.exe' -ArgumentList "`"$($Cfg.ConfigPath)`"" }
@@ -593,12 +938,10 @@ $BtnRunIp.Add_Click({ Start-IpInspection })
 
 $BtnApplyIpToCfg.Add_Click({
     if ($State.IpReport -and $State.IpReport.PrimaryIp) {
-        $raw = Get-Content $Cfg.ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
-        $raw.expectedExitIp = $State.IpReport.PrimaryIp
-        if ($State.IpReport.CountryCode) { $raw.expectedCountry = $State.IpReport.CountryCode }
-        if ($State.IpReport.RecommendedWinTz) { $raw.expectedTimezone = $State.IpReport.RecommendedWinTz }
-        [System.IO.File]::WriteAllText($Cfg.ConfigPath, ($raw | ConvertTo-Json -Depth 10), [System.Text.UTF8Encoding]::new($false))
-        $IpVerdictSub.Text = "已将 $($State.IpReport.PrimaryIp) ($($State.IpReport.CountryCode)) 写入 launcher-config.json，正在重新核验门禁..."
+        $lbl = if ($State.IpReport.Isp) { "$($State.IpReport.CountryCode) $($State.IpReport.Isp)" } else { '' }
+        $msg = Save-LauncherExitSettings -RootDir $PSScriptRoot -ExitIpInput $State.IpReport.PrimaryIp -Label $lbl -Country $State.IpReport.CountryCode -Timezone $State.IpReport.RecommendedWinTz
+        Refresh-GuardAndIpControls
+        $IpVerdictSub.Text = "$msg，已写入配置并同步防直连守护，正在重新核验门禁..."
         Start-GateChecks
     }
 })
@@ -672,23 +1015,96 @@ $BtnExportClash.Add_Click({
     }
 })
 
+# 翻译设置与悬浮条控制事件
+$BtnSaveTrans.Add_Click({
+    try {
+        $deb = 550
+        [void][int]::TryParse($TxtTransDebounce.Text.Trim(), [ref]$deb)
+        $msg = Save-TranslatorSettings -RootDir $PSScriptRoot `
+            -ApiBase $TxtTransApiBase.Text `
+            -ApiKey $PwdDeepSeekKey.Password `
+            -Model $TxtTransModel.Text `
+            -DebounceMs $deb `
+            -AutoSend ([bool]$ChkTransAutoSend.IsChecked) `
+            -AutoStartWithClaude ([bool]$ChkTransAutoStart.IsChecked)
+        Refresh-TranslatorControls
+        $TransStatusText.Foreground = Brush '#4ADE80'
+        $TransStatusText.Text = "完成：$msg"
+    } catch {
+        $TransStatusText.Foreground = Brush '#F87171'
+        $TransStatusText.Text = "保存失败：$($_.Exception.Message)"
+    }
+})
+
+$BtnStartBar.Add_Click({
+    try {
+        $msg = Start-TranslateBarService -RootDir $PSScriptRoot
+        Refresh-TranslatorControls
+        $TransStatusText.Foreground = Brush '#4ADE80'
+        $TransStatusText.Text = "完成：$msg（按 Alt + ~ 呼出输入条）"
+    } catch {
+        $TransStatusText.Foreground = Brush '#F87171'
+        $TransStatusText.Text = "启动失败：$($_.Exception.Message)"
+    }
+})
+
+$BtnStopBar.Add_Click({
+    $msg = Stop-TranslateBarService -RootDir $PSScriptRoot
+    Refresh-TranslatorControls
+    $TransStatusText.Foreground = Brush '#F5B942'
+    $TransStatusText.Text = $msg
+})
+
+$BtnTestTrans.Add_Click({
+    try {
+        $key = $PwdDeepSeekKey.Password.Trim()
+        if (-not $key) { throw '请先在上方填写 DeepSeek API Key' }
+        $TransStatusText.Foreground = Brush '#F5B942'
+        $TransStatusText.Text = '正在调用 DeepSeek 接口测试翻译...'
+        $Window.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Background)
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $out = Invoke-DeepSeekTranslate -Text '帮我检查 C:\app\server.py 为什么启动报错' -ApiKey $key -ApiBase $TxtTransApiBase.Text -Model $TxtTransModel.Text
+        $sw.Stop()
+        $TransStatusText.Foreground = Brush '#4ADE80'
+        $TransStatusText.Text = "测试成功 ($($sw.ElapsedMilliseconds) ms)：$out"
+    } catch {
+        $TransStatusText.Foreground = Brush '#F87171'
+        $TransStatusText.Text = "测试失败：$($_.Exception.Message)"
+    }
+})
+
+function Ensure-TranslateBarIfConfigured {
+    $cfgNow = Get-LauncherConfig -RootDir $PSScriptRoot
+    if ($cfgNow.Translator.AutoStartWithClaude -and $cfgNow.Translator.ApiKey) {
+        $bs = Get-TranslateBarStatus -RootDir $PSScriptRoot
+        if (-not $bs.Running) {
+            try { $null = Start-TranslateBarService -RootDir $PSScriptRoot } catch {}
+        }
+    }
+}
+
 # 启动客户端事件
 $BtnDesktop.Add_Click({
-    if ($State.FailCnt -eq 0) { Start-Process 'explorer.exe' -ArgumentList "shell:AppsFolder\$($Cfg.ClaudeAppId)" }
+    if ($State.FailCnt -eq 0) {
+        Ensure-TranslateBarIfConfigured
+        Start-Process 'explorer.exe' -ArgumentList "shell:AppsFolder\$($Cfg.ClaudeAppId)"
+    }
 })
 $BtnChrome.Add_Click({
     if ($State.FailCnt -eq 0) {
+        Ensure-TranslateBarIfConfigured
         $cTag = $Cfg.ExpectedCountry.ToLower()
         Start-Process -FilePath $Cfg.ChromeExe -ArgumentList "--user-data-dir=`"$($Cfg.ChromeDataDir)`" --lang=$($Cfg.ExpectedFirstLang) --variations-override-country=$cTag --no-first-run --no-default-browser-check"
     }
 })
 $BtnCli.Add_Click({
     if ($State.FailCnt -eq 0) {
+        Ensure-TranslateBarIfConfigured
         $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
         if ($wt) { Start-Process 'wt.exe' -ArgumentList "new-tab -d `"$env:USERPROFILE`" `"$($Cfg.ClaudeCliExe)`"" }
         else { Start-Process -FilePath $Cfg.ClaudeCliExe -WorkingDirectory $env:USERPROFILE }
     }
 })
 
-$Window.Add_Loaded({ Start-GateChecks })
+$Window.Add_Loaded({ Refresh-GuardAndIpControls; Start-GateChecks })
 [void]$Window.ShowDialog()
