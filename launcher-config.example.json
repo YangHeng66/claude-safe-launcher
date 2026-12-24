@@ -23,6 +23,7 @@
     "hotkey": "Alt+~",
     "debounceMs": 550,
     "autoSend": false,
+    "keepOpen": true,
     "autoStartWithClaude": true
   },
   "bannedAccountIds": [],

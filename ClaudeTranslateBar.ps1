@@ -130,6 +130,7 @@ function Sync-BarConfig {
             <!-- 顶栏（可拖拽） -->
             <DockPanel x:Name="DragHeader" Background="Transparent" Margin="0,0,0,8" Cursor="SizeAll">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <CheckBox x:Name="ChkKeepOpen" Content="保持显示" Foreground="#9CA6B8" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,10,0" Cursor="Hand" ToolTip="上屏后不自动关闭悬浮条，便于连续输入"/>
                     <CheckBox x:Name="ChkAutoSend" Content="粘贴后自动发送" Foreground="#9CA6B8" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,10,0" Cursor="Hand"/>
                     <Button x:Name="BtnClear" Content="清空" Background="#232833" Foreground="#B8C0CC" BorderThickness="0" Padding="8,3" FontSize="11.5" Margin="0,0,6,0" Cursor="Hand"/>
                     <Button x:Name="BtnHide" Content="Esc 隐藏" Background="#232833" Foreground="#B8C0CC" BorderThickness="0" Padding="8,3" FontSize="11.5" Cursor="Hand"/>
@@ -170,6 +171,7 @@ $Reader = New-Object System.Xml.XmlNodeReader $BarXAML
 $Window = [Windows.Markup.XamlReader]::Load($Reader)
 
 $DragHeader   = $Window.FindName('DragHeader')
+$ChkKeepOpen  = $Window.FindName('ChkKeepOpen')
 $ChkAutoSend  = $Window.FindName('ChkAutoSend')
 $BtnClear     = $Window.FindName('BtnClear')
 $BtnHide      = $Window.FindName('BtnHide')
@@ -178,6 +180,7 @@ $StatusText   = $Window.FindName('StatusText')
 $TxtCnInput   = $Window.FindName('TxtCnInput')
 $TxtEnPreview = $Window.FindName('TxtEnPreview')
 
+$ChkKeepOpen.IsChecked = $script:Cfg.Translator.KeepOpen
 $ChkAutoSend.IsChecked = $script:Cfg.Translator.AutoSend
 $DragHeader.Add_MouseLeftButtonDown({ try { $Window.DragMove() } catch {} })
 
@@ -233,14 +236,28 @@ function Commit-TextToTarget([string]$TextToPaste) {
         return
     }
     $autoEnter = [bool]$ChkAutoSend.IsChecked
+    $keepOpen  = [bool]$ChkKeepOpen.IsChecked
     $tgt = $script:TargetHwnd
     $DebounceTimer.Stop()
     $script:State.CommitRequested = $false
     $TxtCnInput.Text = ''
     $script:State.LastSource  = ''
     $script:State.LastEnglish = ''
-    $Window.Hide()
-    [ClaudeInputNative]::PasteAndOptionalEnter($tgt, $autoEnter)
+    if (-not $keepOpen) {
+        $Window.Hide()
+        [ClaudeInputNative]::PasteAndOptionalEnter($tgt, $autoEnter)
+    } else {
+        [ClaudeInputNative]::PasteAndOptionalEnter($tgt, $autoEnter)
+        if ($autoEnter) {
+            Start-Sleep -Milliseconds 60
+            [ClaudeInputNative]::ForceForeground($Hwnd)
+            $Window.Activate() | Out-Null
+            $TxtCnInput.Focus() | Out-Null
+            Set-BarStatus '已粘贴并发送 · 可继续输入下一句' '#1A3829' '#4ADE80'
+        } else {
+            Set-BarStatus '已粘贴到原窗口 · 回车确认发送，Alt+~ 切回继续打字' '#1A3829' '#4ADE80'
+        }
+    }
 }
 
 function Start-TranslateAsync([string]$SourceText, [bool]$CommitWhenDone) {
@@ -398,6 +415,9 @@ $BtnClear.Add_Click({
     $TxtCnInput.Focus() | Out-Null
 })
 $BtnHide.Add_Click({ Hide-AndRestoreFocus })
+$ChkKeepOpen.Add_Click({
+    try { $null = Save-TranslatorSettings -RootDir $RootDir -KeepOpen ([bool]$ChkKeepOpen.IsChecked) } catch {}
+})
 $ChkAutoSend.Add_Click({
     try { $null = Save-TranslatorSettings -RootDir $RootDir -AutoSend ([bool]$ChkAutoSend.IsChecked) } catch {}
 })
@@ -412,12 +432,24 @@ $WndProc = {
     param([IntPtr]$hwnd, [int]$msg, [IntPtr]$wParam, [IntPtr]$lParam, [ref]$handled)
     if ($msg -eq [ClaudeInputNative]::WM_HOTKEY -and $wParam.ToInt32() -eq $HotKeyId) {
         $handled.Value = $true
+        $fg = [ClaudeInputNative]::GetForegroundWindow()
         if ($Window.IsVisible) {
-            Hide-AndRestoreFocus
+            if ($fg -ne $Hwnd) {
+                # 悬浮条还在屏幕上但焦点在原窗口（例如刚确认发送完）：立刻把焦点拉回悬浮条继续输入
+                Sync-BarConfig
+                $ChkKeepOpen.IsChecked = $script:Cfg.Translator.KeepOpen
+                $ChkAutoSend.IsChecked = $script:Cfg.Translator.AutoSend
+                if ($fg -ne [IntPtr]::Zero) { $script:TargetHwnd = $fg }
+                [ClaudeInputNative]::ForceForeground($Hwnd)
+                $Window.Activate() | Out-Null
+                $TxtCnInput.Focus() | Out-Null
+            } else {
+                Hide-AndRestoreFocus
+            }
         } else {
             Sync-BarConfig
+            $ChkKeepOpen.IsChecked = $script:Cfg.Translator.KeepOpen
             $ChkAutoSend.IsChecked = $script:Cfg.Translator.AutoSend
-            $fg = [ClaudeInputNative]::GetForegroundWindow()
             if ($fg -ne $Hwnd -and $fg -ne [IntPtr]::Zero) { $script:TargetHwnd = $fg }
             Position-BarNearBottomCenter
             $Window.Show()

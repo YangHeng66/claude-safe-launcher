@@ -420,8 +420,9 @@ $CheckDefs = Get-PreflightDefinitions -Cfg $Cfg
                                 <TextBlock Grid.Column="0" Text="停顿预览延迟 (ms)" FontSize="12.5" Foreground="#C5CDD9" VerticalAlignment="Center"/>
                                 <TextBox x:Name="TxtTransDebounce" Grid.Column="1" Style="{StaticResource DarkInput}" Text="550"/>
                                 <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <CheckBox x:Name="ChkTransAutoStart" Content="启动 Claude 时自动开启 Alt+~" Foreground="#CBD5E1" FontSize="12" Margin="0,0,16,0" IsChecked="True"/>
-                                    <CheckBox x:Name="ChkTransAutoSend"  Content="粘贴后自动按回车发送" Foreground="#CBD5E1" FontSize="12"/>
+                                    <CheckBox x:Name="ChkTransKeepOpen" Content="上屏保持悬浮条" Foreground="#CBD5E1" FontSize="12" Margin="0,0,12,0" IsChecked="True"/>
+                                    <CheckBox x:Name="ChkTransAutoStart" Content="随Claude启动" Foreground="#CBD5E1" FontSize="12" Margin="0,0,12,0" IsChecked="True"/>
+                                    <CheckBox x:Name="ChkTransAutoSend"  Content="粘贴后自动发送" Foreground="#CBD5E1" FontSize="12"/>
                                 </StackPanel>
                             </Grid>
 
@@ -524,6 +525,7 @@ $PwdDeepSeekKey    = $Window.FindName('PwdDeepSeekKey')
 $TxtTransApiBase   = $Window.FindName('TxtTransApiBase')
 $TxtTransModel     = $Window.FindName('TxtTransModel')
 $TxtTransDebounce  = $Window.FindName('TxtTransDebounce')
+$ChkTransKeepOpen  = $Window.FindName('ChkTransKeepOpen')
 $ChkTransAutoStart = $Window.FindName('ChkTransAutoStart')
 $ChkTransAutoSend  = $Window.FindName('ChkTransAutoSend')
 $BtnSaveTrans      = $Window.FindName('BtnSaveTrans')
@@ -850,7 +852,8 @@ function Refresh-TranslatorControls {
     $PwdDeepSeekKey.Password   = $tr.ApiKey
     $TxtTransApiBase.Text      = $tr.ApiBase
     $TxtTransModel.Text        = $tr.Model
-    $TxtTransDebounce.Text     = [string]$tr.DebounceMs
+    $TxtTransDebounce.Text       = [string]$tr.DebounceMs
+    $ChkTransKeepOpen.IsChecked  = $tr.KeepOpen
     $ChkTransAutoStart.IsChecked = $tr.AutoStartWithClaude
     $ChkTransAutoSend.IsChecked  = $tr.AutoSend
 
@@ -1025,6 +1028,7 @@ $BtnSaveTrans.Add_Click({
             -ApiKey $PwdDeepSeekKey.Password `
             -Model $TxtTransModel.Text `
             -DebounceMs $deb `
+            -KeepOpen ([bool]$ChkTransKeepOpen.IsChecked) `
             -AutoSend ([bool]$ChkTransAutoSend.IsChecked) `
             -AutoStartWithClaude ([bool]$ChkTransAutoStart.IsChecked)
         Refresh-TranslatorControls

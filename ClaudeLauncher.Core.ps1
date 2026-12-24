@@ -63,6 +63,7 @@ function Get-LauncherConfig {
         Hotkey              = if ($trRaw -and $trRaw.hotkey) { ([string]$trRaw.hotkey).Trim() } else { 'Alt+~' }
         DebounceMs          = if ($trRaw -and $trRaw.debounceMs) { [Math]::Max(250, [Math]::Min(3000, [int]$trRaw.debounceMs)) } else { 550 }
         AutoSend            = if ($trRaw -and $null -ne $trRaw.autoSend) { [bool]$trRaw.autoSend } else { $false }
+        KeepOpen            = if ($trRaw -and $null -ne $trRaw.keepOpen) { [bool]$trRaw.keepOpen } else { $true }
         AutoStartWithClaude = if ($trRaw -and $null -ne $trRaw.autoStartWithClaude) { [bool]$trRaw.autoStartWithClaude } else { $true }
     }
     [pscustomobject]@{
@@ -737,6 +738,7 @@ function Save-TranslatorSettings {
         [string]$Model = 'deepseek-chat',
         [int]$DebounceMs = 550,
         $AutoSend = $null,
+        $KeepOpen = $null,
         $AutoStartWithClaude = $null
     )
     $cfgPath = Join-Path $RootDir 'launcher-config.json'
@@ -750,6 +752,7 @@ function Save-TranslatorSettings {
         hotkey              = 'Alt+~'
         debounceMs          = [Math]::Max(250, [Math]::Min(3000, $DebounceMs))
         autoSend            = if ($null -ne $AutoSend) { [bool]$AutoSend } elseif ($cur -and $null -ne $cur.autoSend) { [bool]$cur.autoSend } else { $false }
+        keepOpen            = if ($null -ne $KeepOpen) { [bool]$KeepOpen } elseif ($cur -and $null -ne $cur.keepOpen) { [bool]$cur.keepOpen } else { $true }
         autoStartWithClaude = if ($null -ne $AutoStartWithClaude) { [bool]$AutoStartWithClaude } elseif ($cur -and $null -ne $cur.autoStartWithClaude) { [bool]$cur.autoStartWithClaude } else { $true }
     }
     $raw | Add-Member -NotePropertyName 'translator' -NotePropertyValue $tr -Force
