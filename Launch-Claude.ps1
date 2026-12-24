@@ -19,7 +19,7 @@ if (-not $Cfg) {
 
 if ($Target -eq 'Remote') {
     try {
-        Start-RemoteClaudeSession -RootDir $PSScriptRoot -HostAlias $Cfg.RemoteSshHost
+        Start-RemoteClaudeSession -RootDir $PSScriptRoot -HostAlias $Cfg.RemoteSshHost -Cfg $Cfg
         Write-Host "已启动远程隔离容器会话 ($($Cfg.RemoteSshHost))。" -ForegroundColor Green
         exit 0
     } catch {
@@ -81,10 +81,7 @@ function Launch-Chrome {
     Start-Process -FilePath $Cfg.ChromeExe -ArgumentList "--user-data-dir=`"$($Cfg.ChromeDataDir)`" --lang=$($Cfg.ExpectedFirstLang) --variations-override-country=$cTag --no-first-run --no-default-browser-check"
 }
 function Launch-Cli {
-    Start-TranslateBarIfConfigured -RootDir $PSScriptRoot
-    $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
-    if ($wt) { Start-Process 'wt.exe' -ArgumentList "new-tab -d `"$env:USERPROFILE`" `"$($Cfg.ClaudeCliExe)`"" }
-    else { Start-Process -FilePath $Cfg.ClaudeCliExe -WorkingDirectory $env:USERPROFILE }
+    Start-LocalClaudeCliSession -Cfg $Cfg -RootDir $PSScriptRoot
 }
 
 switch ($Target) {
@@ -99,7 +96,7 @@ switch ($Target) {
             '1' { Launch-Desktop }
             '2' { Launch-Chrome }
             '3' { Launch-Cli }
-            '4' { Start-RemoteClaudeSession -RootDir $PSScriptRoot -HostAlias $Cfg.RemoteSshHost }
+            '4' { Start-RemoteClaudeSession -RootDir $PSScriptRoot -HostAlias $Cfg.RemoteSshHost -Cfg $Cfg }
         }
     }
 }

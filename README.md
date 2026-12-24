@@ -32,7 +32,7 @@
 - **一键安全备份并清理旧账号残留**：停止 Claude 进程，归档备份历史会话、`.claude.json` 与指纹存储后恢复洁净状态（保留用户 `Skills`、`Agents`、`CLAUDE.md`、`MCP` 配置与大体积离线虚拟机镜像）。
 - **一键导出 Clash Verge 防泄漏脚本模板**：导出 `clash-verge-claude-guard.example.js`，锁定 Claude 全系与伴随域名走 AI 组 DoH 解析。
 - **出口 IP 预设管理与防直连守护联动**：支持配置多组 Claude 允许出口 IP 预设（支持逗号分隔多 IP），并与后台防直连守护脚本（`guardScriptPath`）热联动；支持非白名单 IP 严格拦截（覆盖 Claude Desktop、Claude Code CLI 与隔离 Chrome）。
-- **远程隔离容器联动（`remoteSshHost`）**：可选绑定远端 SSH 隔离容器（如 `claude-dev`），支持在工具箱一键检测容器出口 IP、API 401、IPv6 阻断与语言残留，并从界面直接拉起 `tmux` 持久化远程 Claude Code 会话（自动联动 `Alt + ~` 实时译英）。
+- **远程隔离容器联动（`remoteSshHost`）**：可选绑定远端 SSH 隔离容器（如 `claude-dev`），支持在工具箱一键检测容器出口 IP、API 401、IPv6 阻断与语言残留；启动本地/远程终端时自动优先调用 **Tabby Terminal**（支持绑定自定义 Tabby Profile，未安装时回退 Windows Terminal / PowerShell）。
 
 ### 4. AI 实时译英悬浮输入条（全局 `Alt + ~`）
 - **全局热键呼出**：在任何软件（Claude Desktop、隔离 Chrome、Claude Code 终端、编辑器或聊天工具）中按 **`Alt + ~`**，即在当前窗口前方弹出极简悬浮输入条并记住原窗口焦点。

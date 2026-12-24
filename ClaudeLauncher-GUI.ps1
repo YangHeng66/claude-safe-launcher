@@ -1224,15 +1224,12 @@ $BtnAuditRemote.Add_Click({
 
 $BtnCli.Add_Click({
     if ($State.FailCnt -eq 0) {
-        Start-TranslateBarIfConfigured -RootDir $PSScriptRoot
-        $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
-        if ($wt) { Start-Process 'wt.exe' -ArgumentList "new-tab -d `"$env:USERPROFILE`" `"$($Cfg.ClaudeCliExe)`"" }
-        else { Start-Process -FilePath $Cfg.ClaudeCliExe -WorkingDirectory $env:USERPROFILE }
+        Start-LocalClaudeCliSession -Cfg $Cfg -RootDir $PSScriptRoot
     }
 })
 $BtnRemoteCli.Add_Click({
     try {
-        Start-RemoteClaudeSession -RootDir $PSScriptRoot -HostAlias $Cfg.RemoteSshHost
+        Start-RemoteClaudeSession -RootDir $PSScriptRoot -HostAlias $Cfg.RemoteSshHost -Cfg $Cfg
     } catch {
         [System.Windows.MessageBox]::Show($_.Exception.Message, '启动远程 Claude 失败', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
     }

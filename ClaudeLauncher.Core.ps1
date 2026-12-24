@@ -107,6 +107,9 @@ function Get-LauncherConfig {
         ChromeDataDir         = [Environment]::ExpandEnvironmentVariables([string]$raw.chromeDataDir)
         ClaudeCliExe          = [Environment]::ExpandEnvironmentVariables([string]$raw.claudeCliExe)
         RemoteSshHost         = if ($raw.remoteSshHost) { ([string]$raw.remoteSshHost).Trim() } else { '' }
+        TerminalApp           = if ($raw.terminalApp) { ([string]$raw.terminalApp).Trim().ToLower() } else { 'auto' }
+        TabbyExe              = if ($raw.tabbyExe) { [Environment]::ExpandEnvironmentVariables([string]$raw.tabbyExe) } else { '' }
+        TabbyRemoteProfile    = if ($raw.tabbyRemoteProfile) { ([string]$raw.tabbyRemoteProfile).Trim() } else { '' }
         RequireFakeIp         = [bool]$raw.requireFakeIp
         RequireSystemProxyOff = [bool]$raw.requireSystemProxyOff
         DnsTargets            = $dnsTargets
@@ -935,12 +938,77 @@ function Test-SshHostConfigured {
     return [bool](Select-String -Path $sshCfg -Pattern $pat -Quiet)
 }
 
+function Get-TabbyExecutable {
+    param($Cfg)
+    if ($Cfg -and $Cfg.TerminalApp -eq 'wt') { return $null }
+    $cands = @()
+    if ($Cfg -and -not [string]::IsNullOrWhiteSpace($Cfg.TabbyExe)) { $cands += $Cfg.TabbyExe }
+    $cands += @(
+        (Join-Path $env:LOCALAPPDATA 'Programs\Tabby\Tabby.exe'),
+        (Join-Path $env:ProgramFiles 'Tabby\Tabby.exe'),
+        "${env:ProgramFiles(x86)}\Tabby\Tabby.exe"
+    )
+    foreach ($p in $cands) {
+        if ($p -and (Test-Path $p)) { return $p }
+    }
+    $cmd = Get-Command tabby.exe, tabby -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cmd) { return $cmd.Source }
+    return $null
+}
+
+function Test-TabbyProfileExists {
+    param([string]$ProfileName)
+    if ([string]::IsNullOrWhiteSpace($ProfileName)) { return $false }
+    $tc = Join-Path $env:APPDATA 'tabby\config.yaml'
+    if (-not (Test-Path $tc)) { return $false }
+    $pat = "(?m)^\s*name:\s*['""]?$([regex]::Escape($ProfileName.Trim()))['""]?\s*$"
+    return [bool](Select-String -Path $tc -Pattern $pat -Quiet)
+}
+
+function Quote-WinArg {
+    param([string]$Value)
+    if ([string]::IsNullOrEmpty($Value)) { return '""' }
+    if ($Value -notmatch '[\s"]') { return $Value }
+    $escaped = $Value -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1'
+    return "`"$escaped`""
+}
+
+function Start-LocalClaudeCliSession {
+    param($Cfg, [string]$RootDir)
+    Start-TranslateBarIfConfigured -RootDir $RootDir
+    $tabby = Get-TabbyExecutable -Cfg $Cfg
+    if ($tabby) {
+        $cmdLine = "cd /d `"$env:USERPROFILE`" && `"$($Cfg.ClaudeCliExe)`""
+        $argStr = (@('run', 'cmd.exe', '/k', $cmdLine) | ForEach-Object { Quote-WinArg $_ }) -join ' '
+        Start-Process -FilePath $tabby -ArgumentList $argStr
+        return
+    }
+    $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
+    if ($wt) {
+        Start-Process 'wt.exe' -ArgumentList "new-tab -d `"$env:USERPROFILE`" `"$($Cfg.ClaudeCliExe)`""
+    } else {
+        Start-Process -FilePath $Cfg.ClaudeCliExe -WorkingDirectory $env:USERPROFILE
+    }
+}
+
 function Start-RemoteClaudeSession {
-    param([string]$RootDir, [string]$HostAlias)
+    param([string]$RootDir, [string]$HostAlias, $Cfg = $null)
     if (-not (Test-SshHostConfigured -HostAlias $HostAlias)) {
         throw "未在 ~/.ssh/config 中找到 Host $HostAlias"
     }
+    if (-not $Cfg) { $Cfg = Get-LauncherConfig -RootDir $RootDir }
     Start-TranslateBarIfConfigured -RootDir $RootDir
+    $tabby = Get-TabbyExecutable -Cfg $Cfg
+    if ($tabby) {
+        if ($Cfg -and (Test-TabbyProfileExists -ProfileName $Cfg.TabbyRemoteProfile)) {
+            $argStr = (@('profile', $Cfg.TabbyRemoteProfile) | ForEach-Object { Quote-WinArg $_ }) -join ' '
+            Start-Process -FilePath $tabby -ArgumentList $argStr
+            return
+        }
+        $argStr = (@('run', 'cmd.exe', '/c', "ssh -t $HostAlias tmux new-session -A -s claude") | ForEach-Object { Quote-WinArg $_ }) -join ' '
+        Start-Process -FilePath $tabby -ArgumentList $argStr
+        return
+    }
     $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
     if ($wt) {
         Start-Process 'wt.exe' -ArgumentList "new-tab -- ssh -t $HostAlias tmux new-session -A -s claude"
