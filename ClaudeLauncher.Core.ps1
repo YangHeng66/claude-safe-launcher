@@ -733,27 +733,27 @@ function Restart-ClaudeGuardService {
 function Save-TranslatorSettings {
     param(
         [string]$RootDir,
-        [string]$ApiBase = 'https://api.deepseek.com',
-        [string]$ApiKey = '',
-        [string]$Model = 'deepseek-chat',
-        [int]$DebounceMs = 550,
-        $AutoSend = $null,
-        $KeepOpen = $null,
-        $AutoStartWithClaude = $null
+        [string]$ApiBase,
+        [string]$ApiKey,
+        [string]$Model,
+        [int]$DebounceMs,
+        [bool]$AutoSend,
+        [bool]$KeepOpen,
+        [bool]$AutoStartWithClaude
     )
     $cfgPath = Join-Path $RootDir 'launcher-config.json'
     if (-not (Test-Path $cfgPath)) { throw '未找到 launcher-config.json' }
     $raw = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $cur = $raw.translator
     $tr = @{
-        apiBase             = if (-not [string]::IsNullOrWhiteSpace($ApiBase)) { $ApiBase.Trim().TrimEnd('/') } elseif ($cur -and $cur.apiBase) { [string]$cur.apiBase } else { 'https://api.deepseek.com' }
-        apiKey              = if ($null -ne $ApiKey) { $ApiKey.Trim() } elseif ($cur -and $cur.apiKey) { [string]$cur.apiKey } else { '' }
-        model               = if (-not [string]::IsNullOrWhiteSpace($Model)) { $Model.Trim() } elseif ($cur -and $cur.model) { [string]$cur.model } else { 'deepseek-chat' }
+        apiBase             = if ($PSBoundParameters.ContainsKey('ApiBase') -and -not [string]::IsNullOrWhiteSpace($ApiBase)) { $ApiBase.Trim().TrimEnd('/') } elseif ($cur -and $cur.apiBase) { [string]$cur.apiBase } else { 'https://api.deepseek.com' }
+        apiKey              = if ($PSBoundParameters.ContainsKey('ApiKey')) { ([string]$ApiKey).Trim() } elseif ($cur -and $cur.apiKey) { [string]$cur.apiKey } else { '' }
+        model               = if ($PSBoundParameters.ContainsKey('Model') -and -not [string]::IsNullOrWhiteSpace($Model)) { $Model.Trim() } elseif ($cur -and $cur.model) { [string]$cur.model } else { 'deepseek-chat' }
         hotkey              = 'Alt+~'
-        debounceMs          = [Math]::Max(250, [Math]::Min(3000, $DebounceMs))
-        autoSend            = if ($null -ne $AutoSend) { [bool]$AutoSend } elseif ($cur -and $null -ne $cur.autoSend) { [bool]$cur.autoSend } else { $false }
-        keepOpen            = if ($null -ne $KeepOpen) { [bool]$KeepOpen } elseif ($cur -and $null -ne $cur.keepOpen) { [bool]$cur.keepOpen } else { $true }
-        autoStartWithClaude = if ($null -ne $AutoStartWithClaude) { [bool]$AutoStartWithClaude } elseif ($cur -and $null -ne $cur.autoStartWithClaude) { [bool]$cur.autoStartWithClaude } else { $true }
+        debounceMs          = if ($PSBoundParameters.ContainsKey('DebounceMs')) { [Math]::Max(250, [Math]::Min(3000, $DebounceMs)) } elseif ($cur -and $cur.debounceMs) { [int]$cur.debounceMs } else { 550 }
+        autoSend            = if ($PSBoundParameters.ContainsKey('AutoSend')) { $AutoSend } elseif ($cur -and $null -ne $cur.autoSend) { [bool]$cur.autoSend } else { $false }
+        keepOpen            = if ($PSBoundParameters.ContainsKey('KeepOpen')) { $KeepOpen } elseif ($cur -and $null -ne $cur.keepOpen) { [bool]$cur.keepOpen } else { $true }
+        autoStartWithClaude = if ($PSBoundParameters.ContainsKey('AutoStartWithClaude')) { $AutoStartWithClaude } elseif ($cur -and $null -ne $cur.autoStartWithClaude) { [bool]$cur.autoStartWithClaude } else { $true }
     }
     $raw | Add-Member -NotePropertyName 'translator' -NotePropertyValue $tr -Force
     [System.IO.File]::WriteAllText($cfgPath, ($raw | ConvertTo-Json -Depth 10), [System.Text.UTF8Encoding]::new($false))
