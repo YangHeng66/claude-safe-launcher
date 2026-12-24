@@ -1,44 +1,52 @@
-# Claude Safe Launcher (Claude 安全环境前置自检启动器)
+# Claude Safe Launcher v2.0 (Claude 安全环境工具箱)
 
-一个专为 Windows 打造的 **Fail-Closed（一票否决制）Claude 安全环境前置检测与启动器**（含现代深色 WPF 桌面 GUI 与 CLI 脚本）。
-
-在启动 Claude Desktop、独立隔离版 Chrome 或 Claude Code CLI 之前，强制校验代理内核、TUN 接管、IPv6 泄漏防护、全链路 Fake-IP 与多域名出口 IP 一致性、系统时区/语言对齐以及历史被封账号残留——**任何一项异常即锁定禁止启动**，防止误用直连 IP、国内系统环境或旧账号残余导致风控。
+一个专为 Windows 打造的 **Fail-Closed（一票否决制）Claude 安全环境检测、IP 深度体检与一键配置工具箱**（含三标签页现代深色 WPF 桌面 GUI 与 CLI 脚本）。
 
 ---
 
-## 核心特性
+## 三大核心模块
 
-- **17 项前置门禁（一票否决）**：
-  1. **代理内核与 TUN 网卡**：检测 `verge-mihomo` / `mihomo` / `clash` / `sing-box` 进程及指定 TUN 网卡状态为 `Up`；确认系统代理关闭（`ProxyEnable=0`）且非 TUN 网卡 IPv4 `Forwarding` 为 `Disabled`（避免 TUN 路由回环）。
-  2. **IPv6 泄漏防护**：确保活跃物理网卡禁用 `ms_tcpip6`，本机不存在 `2xxx`/`3xxx` 公网 IPv6 地址。
-  3. **DNS 与全链路出口一致性**：
-     - 检测 `claude.ai`、`api.anthropic.com`、`sentry.io`、`statsigapi.net`、`stripe.com`、`hcaptcha.com`、`challenges.cloudflare.com`、`clientservices.googleapis.com` 均命中 Fake-IP（`198.18.*`）且零 AAAA 记录；
-     - 实测 `claude.ai/cdn-cgi/trace`、`challenges.cloudflare.com/cdn-cgi/trace` 与 `api.ipify.org` 出口 IP 完全匹配期望的住宅出口 IP 及地区代码；
-     - 实测 `clientservices.googleapis.com/chrome-variations/seed` 返回期望的 `X-Country`（如 `us`），防止 Chrome Finch Variations 被标记为其他地区。
-  4. **系统本地化对齐**：核验 Windows 时区、国家/地区（`GeoId`）及用户首选语言首位（如 `en-US`）。
-  5. **历史残留扫描**：核验 Desktop `config.json` 语言配置、隔离 Chrome `Local State` 的 `variations_country`，并扫描 `.claude.json`、`settings.json` 与桌面端 `Local Storage` 是否残留自定义黑名单账号 UUID 或 `zh-Hans`。
-- **独立无黑框桌面 GUI（WPF）**：基于 Windows 原生 PresentationFramework 构建深色卡片界面，异步后台检测不卡顿，提供「重新检测」与「复制禁用物理网卡 IPv6 管理员命令」按钮。
-- **开箱即用 Chrome 隔离初始化**：`Install-Shortcuts.ps1` 可一键初始化独立的 `--user-data-dir` Chrome 环境（强制 `en-US`、禁用 WebRTC 非代理 UDP `disable_non_proxied_udp`、禁用地理定位与内置 DoH），与日常 Chrome 彻底物理隔离。
+### 1. 安全门禁与启动（17 项一票否决）
+在启动 Claude Desktop、独立隔离版 Chrome 或 Claude Code CLI 之前，强制校验以下全部条件，**任意一项异常即锁定禁止启动**：
+- **代理与 TUN**：检测 `verge-mihomo` / `mihomo` / `clash` / `sing-box` 内核进程、TUN 虚拟网卡 `Up`、系统代理关闭（`ProxyEnable=0`）、非 TUN 网卡 IPv4 `Forwarding` 为 `Disabled`。
+- **IPv6 防泄漏**：活跃物理网卡禁用 `ms_tcpip6`，本机无 `2xxx`/`3xxx` 公网 IPv6 地址。
+- **DNS 与全链路出口一致性**：
+  - 核心及伴随域名（`claude.ai`、`api.anthropic.com`、`sentry.io`、`statsigapi.net`、`stripe.com`、`hcaptcha.com`、`challenges.cloudflare.com`、`clientservices.googleapis.com`）均命中 Fake-IP（`198.18.*`）且零 AAAA 记录；
+  - `claude.ai/cdn-cgi/trace`、`challenges.cloudflare.com/cdn-cgi/trace` 与 `api.ipify.org` 出口 IP 完全匹配期望出口 IP 及地区代码；
+  - `clientservices.googleapis.com/chrome-variations/seed` 返回期望的 `X-Country`（如 `us`）。
+- **系统本地化与残留扫描**：校验 Windows 时区、国家/地区（`GeoId`）、首选语言首位（如 `en-US`）、Desktop `locale`、隔离 Chrome `variations_country`，并扫描 `.claude.json`、`settings.json` 与 Desktop `Local Storage` 是否残留指定黑名单账号 ID 或 `zh-Hans`。
+
+### 2. IP 深度体检（多库交叉验证）
+- 联合查询 **Cloudflare Trace**、**ipinfo.io**、**ip-api.com**、**ipwho.is**，实时输出：
+  - 主出口 IP 与多源一致性（检测是否存在 AI 组与默认出口分流分裂）；
+  - 运营商 / ASN、`connection.type`（`isp` / `hosting` / `business`）、代理与机房 IDC 标记（`proxy` / `hosting`）；
+  - **出口 IANA 时区 vs 本机 Windows 时区匹配检测**（自动推荐对应的 Windows 时区 ID）；
+  - **Anthropic API 实测探测**（无 Key 请求 `/v1/messages` 验证返回 `HTTP 401` 正常放行，而非 `403` 风控）；
+  - **IPv6 直连泄露主动探测**（确认 `curl -6` 无法连通外网）；
+  - 支持**一键将当前检测出口写入配置**及**复制完整体检报告**。
+
+### 3. 一键环境配置与修复
+- **一键基础环境对齐**：自动将 Windows 地区改为目标国家、首选语言置顶 `en-US`（自动保留已有中文输入法）、写入 Desktop `locale=en-US`、创建/修复隔离版 Chrome 与快捷方式。
+- **一键对齐系统时区**：将系统时区同步为节点对应时区（非管理员权限时自动拉起 UAC）。
+- **一键禁用物理网卡 IPv6 与 IPv4 转发**：自动拉起管理员 UAC 一键清理物理网卡 `ms_tcpip6` 与异常转发。
+- **一键安全备份并清理旧账号残留**：停止 Claude 进程，归档备份历史会话、`.claude.json` 与指纹存储后恢复洁净状态（保留用户 `Skills`、`Agents`、`CLAUDE.md`、`MCP` 配置与大体积离线虚拟机镜像）。
+- **一键导出 Clash Verge 防泄漏脚本模板**：导出 `clash-verge-claude-guard.example.js`，锁定 Claude 全系与伴随域名走 AI 组 DoH 解析。
 
 ---
 
 ## 快速开始
 
-1. 克隆或下载本仓库后，复制 `launcher-config.example.json` 为 `launcher-config.json`：
+1. 复制 `launcher-config.example.json` 为 `launcher-config.json`，填写你的 `expectedExitIp`（支持单字符串或 IP 数组）、`expectedTimezone` 与 `tunName`：
    ```powershell
    Copy-Item launcher-config.example.json launcher-config.json
    ```
-2. 编辑 `launcher-config.json`，按你的实际环境修改以下核心字段：
-   - `expectedExitIp`：期望出口 IP（支持单字符串 `"203.0.113.10"` 或数组 `["203.0.113.10", "203.0.113.11"]`）
-   - `expectedCountry`：期望国家代码（如 `"US"`）
-   - `expectedTimezone`：匹配节点时区的 Windows 时区 ID（如 `"Central Standard Time"`）
-   - `tunName`：你的 Clash/sing-box TUN 虚拟网卡名（如 `"Meta"` 或 `"SakuraiTunnel"`）
-   - `bannedAccountIds`：可选，填入需要严防残留的旧账号 UUID 列表
-3. （可选）运行初始化脚本生成桌面快捷方式并自动创建独立隔离的 Chrome 数据目录：
+2. 运行初始化脚本生成桌面快捷方式与隔离 Chrome 数据目录：
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-Shortcuts.ps1
    ```
-4. 双击桌面的 **Claude 安全启动器** 快捷方式（或直接运行 `Run-GUI.vbs` / `仅检测环境.cmd`）即可使用。
+3. 双击桌面 **Claude 安全启动器** 快捷方式（或运行 `Run-GUI.vbs`），也可通过命令行模式使用：
+   - 仅运行 17 项安全自检：`.\Launch-Claude.ps1 -CheckOnly`
+   - 仅运行多源 IP 深度体检：`.\Launch-Claude.ps1 -IpCheck`（或双击 `一键IP体检.cmd`）
 
 ---
 
@@ -46,20 +54,13 @@
 
 | 文件 | 说明 |
 | :--- | :--- |
-| `ClaudeLauncher-GUI.ps1` | WPF 深色桌面图形启动器（支持 `-SelfTest` 参数命令行自检） |
-| `Launch-Claude.ps1` | 命令行门禁启动器（支持 `-Target Menu\|Desktop\|Chrome\|Cli` 与 `-CheckOnly`） |
-| `Run-GUI.vbs` | 无命令行黑框静默拉起 `ClaudeLauncher-GUI.ps1` |
-| `Install-Shortcuts.ps1` | 一键创建桌面快捷方式并初始化隔离版 Chrome 目录 |
-| `launcher-config.example.json` | 配置文件示例模板（真实的 `launcher-config.json` 已被 `.gitignore` 忽略） |
-| `启动-*.cmd` / `仅检测环境.cmd` | 对应不同客户端与纯检测模式的便捷批处理入口 |
-
----
-
-## 注意事项
-
-- 本工具仅作**本地代理与系统环境一致性前置检查**，不提供任何代理节点或账号服务。
-- 请勿将个人真实 `launcher-config.json` 提交到公开仓库。
-- Windows PowerShell 5.1 下 `.ps1` 脚本均采用 **UTF-8 with BOM** 编码保存以确保中文界面正常渲染。
+| `ClaudeLauncher.Core.ps1` | 共享核心模块（配置加载、17 项门禁、IP 深度体检、环境配置与清理函数） |
+| `ClaudeLauncher-GUI.ps1` | 三标签页深色 WPF 桌面工具箱（支持 `-SelfTest`） |
+| `Launch-Claude.ps1` | CLI 命令行模式（支持 `-CheckOnly`、`-IpCheck`、`-Target`） |
+| `Install-Shortcuts.ps1` | 一键初始化隔离 Chrome 与桌面/开始菜单快捷方式 |
+| `Run-GUI.vbs` | 无黑框静默启动桌面工具 |
+| `launcher-config.example.json` | 脱敏配置模板（个人 `launcher-config.json` 已被 `.gitignore` 忽略） |
+| `*.cmd` | 桌面端 / 隔离浏览器 / CLI / 纯检测 / IP 体检一键批处理入口 |
 
 ## License
 
