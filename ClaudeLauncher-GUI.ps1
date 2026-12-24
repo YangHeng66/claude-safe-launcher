@@ -420,9 +420,10 @@ $CheckDefs = Get-PreflightDefinitions -Cfg $Cfg
                                 <TextBlock Grid.Column="0" Text="停顿预览延迟 (ms)" FontSize="12.5" Foreground="#C5CDD9" VerticalAlignment="Center"/>
                                 <TextBox x:Name="TxtTransDebounce" Grid.Column="1" Style="{StaticResource DarkInput}" Text="550"/>
                                 <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <CheckBox x:Name="ChkTransKeepOpen" Content="上屏保持悬浮条" Foreground="#CBD5E1" FontSize="12" Margin="0,0,12,0" IsChecked="True"/>
-                                    <CheckBox x:Name="ChkTransAutoStart" Content="随Claude启动" Foreground="#CBD5E1" FontSize="12" Margin="0,0,12,0" IsChecked="True"/>
-                                    <CheckBox x:Name="ChkTransAutoSend"  Content="粘贴后自动发送" Foreground="#CBD5E1" FontSize="12"/>
+                                    <CheckBox x:Name="ChkTransKeepOpen" Content="保持显示" Foreground="#CBD5E1" FontSize="12" Margin="0,0,10,0" IsChecked="True"/>
+                                    <CheckBox x:Name="ChkTransAutoStart" Content="随Claude启动" Foreground="#CBD5E1" FontSize="12" Margin="0,0,10,0" IsChecked="True"/>
+                                    <CheckBox x:Name="ChkTransAutoSend"  Content="自动发送" Foreground="#CBD5E1" FontSize="12" Margin="0,0,10,0"/>
+                                    <CheckBox x:Name="ChkTransBootStart" Content="开机自启" Foreground="#60A5FA" FontSize="12"/>
                                 </StackPanel>
                             </Grid>
 
@@ -528,6 +529,7 @@ $TxtTransDebounce  = $Window.FindName('TxtTransDebounce')
 $ChkTransKeepOpen  = $Window.FindName('ChkTransKeepOpen')
 $ChkTransAutoStart = $Window.FindName('ChkTransAutoStart')
 $ChkTransAutoSend  = $Window.FindName('ChkTransAutoSend')
+$ChkTransBootStart = $Window.FindName('ChkTransBootStart')
 $BtnSaveTrans      = $Window.FindName('BtnSaveTrans')
 $BtnTestTrans      = $Window.FindName('BtnTestTrans')
 $TransStatusText   = $Window.FindName('TransStatusText')
@@ -631,10 +633,15 @@ $State = [hashtable]::Synchronized(@{
     GateResults  = @{}
     FailCnt      = 0
     WarnCnt      = 0
-    IpRunning    = $false
-    IpFinished   = $false
-    IpProgress   = ''
-    IpReport     = $null
+    IpRunning     = $false
+    IpFinished    = $false
+    IpProgress    = ''
+    IpReport      = $null
+    TransRunning  = $false
+    TransFinished = $false
+    TransResult   = ''
+    TransError    = ''
+    TransMs       = 0
 })
 
 $GateWorker = {
@@ -672,8 +679,9 @@ $IpWorker = {
     }
 }
 
-$script:GatePS = $null
-$script:IpPS   = $null
+$script:GatePS  = $null
+$script:IpPS    = $null
+$script:TransPS = $null
 $Timer = New-Object System.Windows.Threading.DispatcherTimer
 $Timer.Interval = [TimeSpan]::FromMilliseconds(80)
 
@@ -789,7 +797,20 @@ $Timer.Add_Tick({
         }
     }
 
-    if (-not $State.GateRunning -and -not $State.IpRunning) {
+    if ($State.TransFinished) {
+        $State.TransFinished = $false
+        if ($script:TransPS) { try { $script:TransPS.Dispose() } catch {}; $script:TransPS = $null }
+        $BtnTestTrans.IsEnabled = $true
+        if ($State.TransError) {
+            $TransStatusText.Foreground = Brush '#F87171'
+            $TransStatusText.Text = "测试失败：$($State.TransError)"
+        } else {
+            $TransStatusText.Foreground = Brush '#4ADE80'
+            $TransStatusText.Text = "测试成功 ($($State.TransMs) ms)：$($State.TransResult)"
+        }
+    }
+
+    if (-not $State.GateRunning -and -not $State.IpRunning -and -not $State.TransRunning) {
         $Timer.Stop()
     }
 })
@@ -856,6 +877,7 @@ function Refresh-TranslatorControls {
     $ChkTransKeepOpen.IsChecked  = $tr.KeepOpen
     $ChkTransAutoStart.IsChecked = $tr.AutoStartWithClaude
     $ChkTransAutoSend.IsChecked  = $tr.AutoSend
+    $ChkTransBootStart.IsChecked = (Get-TranslateBarAutoStart)
 
     $bs = Get-TranslateBarStatus -RootDir $PSScriptRoot
     if ($bs.Running) {
@@ -1031,12 +1053,24 @@ $BtnSaveTrans.Add_Click({
             -KeepOpen ([bool]$ChkTransKeepOpen.IsChecked) `
             -AutoSend ([bool]$ChkTransAutoSend.IsChecked) `
             -AutoStartWithClaude ([bool]$ChkTransAutoStart.IsChecked)
+        $bootMsg = Set-TranslateBarAutoStart -RootDir $PSScriptRoot -Enable ([bool]$ChkTransBootStart.IsChecked)
         Refresh-TranslatorControls
         $TransStatusText.Foreground = Brush '#4ADE80'
-        $TransStatusText.Text = "完成：$msg"
+        $TransStatusText.Text = "完成：$msg；$bootMsg"
     } catch {
         $TransStatusText.Foreground = Brush '#F87171'
         $TransStatusText.Text = "保存失败：$($_.Exception.Message)"
+    }
+})
+
+$ChkTransBootStart.Add_Click({
+    try {
+        $m = Set-TranslateBarAutoStart -RootDir $PSScriptRoot -Enable ([bool]$ChkTransBootStart.IsChecked)
+        $TransStatusText.Foreground = Brush '#4ADE80'
+        $TransStatusText.Text = $m
+    } catch {
+        $TransStatusText.Foreground = Brush '#F87171'
+        $TransStatusText.Text = "设置开机自启失败：$($_.Exception.Message)"
     }
 })
 
@@ -1060,50 +1094,61 @@ $BtnStopBar.Add_Click({
 })
 
 $BtnTestTrans.Add_Click({
-    try {
-        $key = $PwdDeepSeekKey.Password.Trim()
-        if (-not $key) { throw '请先在上方填写 DeepSeek API Key' }
-        $TransStatusText.Foreground = Brush '#F5B942'
-        $TransStatusText.Text = '正在调用 DeepSeek 接口测试翻译...'
-        $Window.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Background)
-        $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        $out = Invoke-DeepSeekTranslate -Text '帮我检查 C:\app\server.py 为什么启动报错' -ApiKey $key -ApiBase $TxtTransApiBase.Text -Model $TxtTransModel.Text
-        $sw.Stop()
-        $TransStatusText.Foreground = Brush '#4ADE80'
-        $TransStatusText.Text = "测试成功 ($($sw.ElapsedMilliseconds) ms)：$out"
-    } catch {
+    if ($State.TransRunning) { return }
+    $key = $PwdDeepSeekKey.Password.Trim()
+    if (-not $key) {
         $TransStatusText.Foreground = Brush '#F87171'
-        $TransStatusText.Text = "测试失败：$($_.Exception.Message)"
+        $TransStatusText.Text = '测试失败：请先在上方填写 DeepSeek API Key'
+        return
     }
-})
+    $State.TransRunning = $true
+    $State.TransFinished = $false
+    $State.TransResult = ''
+    $State.TransError = ''
+    $State.TransMs = 0
+    $BtnTestTrans.IsEnabled = $false
+    $TransStatusText.Foreground = Brush '#F5B942'
+    $TransStatusText.Text = '正在异步调用 DeepSeek 接口测试翻译...'
 
-function Ensure-TranslateBarIfConfigured {
-    $cfgNow = Get-LauncherConfig -RootDir $PSScriptRoot
-    if ($cfgNow.Translator.AutoStartWithClaude -and $cfgNow.Translator.ApiKey) {
-        $bs = Get-TranslateBarStatus -RootDir $PSScriptRoot
-        if (-not $bs.Running) {
-            try { $null = Start-TranslateBarService -RootDir $PSScriptRoot } catch {}
+    $transWorker = {
+        param($State, $CorePath, $Key, $Base, $Model)
+        . $CorePath
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        try {
+            $State.TransResult = Invoke-DeepSeekTranslate -Text '帮我检查 C:\app\server.py 为什么启动报错' -ApiKey $Key -ApiBase $Base -Model $Model
+        } catch {
+            $State.TransError = $_.Exception.Message
+        } finally {
+            $sw.Stop()
+            $State.TransMs = $sw.ElapsedMilliseconds
+            $State.TransRunning = $false
+            $State.TransFinished = $true
         }
     }
-}
+    $ps = [PowerShell]::Create()
+    [void]$ps.AddScript($transWorker).AddArgument($State).AddArgument($CorePath).AddArgument($key).AddArgument($TxtTransApiBase.Text).AddArgument($TxtTransModel.Text)
+    $script:TransPS = $ps
+    [void]$ps.BeginInvoke()
+    if (-not $Timer.IsEnabled) { $Timer.Start() }
+})
 
 # 启动客户端事件
 $BtnDesktop.Add_Click({
     if ($State.FailCnt -eq 0) {
-        Ensure-TranslateBarIfConfigured
+        Start-TranslateBarIfConfigured -RootDir $PSScriptRoot
         Start-Process 'explorer.exe' -ArgumentList "shell:AppsFolder\$($Cfg.ClaudeAppId)"
     }
 })
 $BtnChrome.Add_Click({
     if ($State.FailCnt -eq 0) {
-        Ensure-TranslateBarIfConfigured
+        Start-TranslateBarIfConfigured -RootDir $PSScriptRoot
         $cTag = $Cfg.ExpectedCountry.ToLower()
         Start-Process -FilePath $Cfg.ChromeExe -ArgumentList "--user-data-dir=`"$($Cfg.ChromeDataDir)`" --lang=$($Cfg.ExpectedFirstLang) --variations-override-country=$cTag --no-first-run --no-default-browser-check"
     }
 })
 $BtnCli.Add_Click({
     if ($State.FailCnt -eq 0) {
-        Ensure-TranslateBarIfConfigured
+        Start-TranslateBarIfConfigured -RootDir $PSScriptRoot
         $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
         if ($wt) { Start-Process 'wt.exe' -ArgumentList "new-tab -d `"$env:USERPROFILE`" `"$($Cfg.ClaudeCliExe)`"" }
         else { Start-Process -FilePath $Cfg.ClaudeCliExe -WorkingDirectory $env:USERPROFILE }

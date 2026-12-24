@@ -63,12 +63,14 @@ Write-Host "================================================================`n" 
 
 if ($CheckOnly) { exit 0 }
 
-function Launch-Desktop { Start-Process 'explorer.exe' -ArgumentList "shell:AppsFolder\$($Cfg.ClaudeAppId)" }
+function Launch-Desktop { Start-TranslateBarIfConfigured -RootDir $PSScriptRoot; Start-Process 'explorer.exe' -ArgumentList "shell:AppsFolder\$($Cfg.ClaudeAppId)" }
 function Launch-Chrome {
+    Start-TranslateBarIfConfigured -RootDir $PSScriptRoot
     $cTag = $Cfg.ExpectedCountry.ToLower()
     Start-Process -FilePath $Cfg.ChromeExe -ArgumentList "--user-data-dir=`"$($Cfg.ChromeDataDir)`" --lang=$($Cfg.ExpectedFirstLang) --variations-override-country=$cTag --no-first-run --no-default-browser-check"
 }
 function Launch-Cli {
+    Start-TranslateBarIfConfigured -RootDir $PSScriptRoot
     $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
     if ($wt) { Start-Process 'wt.exe' -ArgumentList "new-tab -d `"$env:USERPROFILE`" `"$($Cfg.ClaudeCliExe)`"" }
     else { Start-Process -FilePath $Cfg.ClaudeCliExe -WorkingDirectory $env:USERPROFILE }

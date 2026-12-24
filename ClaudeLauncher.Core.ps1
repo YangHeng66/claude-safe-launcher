@@ -19,11 +19,31 @@ $script:IanaToWinTz = @{
     'Europe/Paris'        = 'Romance Standard Time'
 }
 
+function Save-JsonAtomic {
+    param([string]$Path, $Data, [int]$Depth = 10)
+    $tmp = "$Path.tmp.$PID"
+    $json = $Data | ConvertTo-Json -Depth $Depth
+    [System.IO.File]::WriteAllText($tmp, $json, [System.Text.UTF8Encoding]::new($false))
+    Move-Item -Path $tmp -Destination $Path -Force
+}
+
+function Read-JsonRetry {
+    param([string]$Path)
+    for ($i = 0; $i -lt 5; $i++) {
+        try {
+            $raw = [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($false))
+            if (-not [string]::IsNullOrWhiteSpace($raw)) { return ($raw | ConvertFrom-Json) }
+        } catch {}
+        Start-Sleep -Milliseconds 30
+    }
+    Get-Content $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+}
+
 function Get-LauncherConfig {
     param([string]$RootDir)
     $cfgPath = Join-Path $RootDir 'launcher-config.json'
     if (-not (Test-Path $cfgPath)) { return $null }
-    $raw = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $raw = Read-JsonRetry -Path $cfgPath
     $allowedIps = @($raw.expectedExitIp | Where-Object { $_ } | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ })
     $presets = @()
     if ($raw.exitIpPresets) {
@@ -603,7 +623,7 @@ function Save-LauncherExitSettings {
     if ($RemovePresetIp) {
         $kept = @($raw.exitIpPresets | Where-Object { $_ -and ([string]$_.ip).Trim() -ne $RemovePresetIp.Trim() })
         $raw | Add-Member -NotePropertyName 'exitIpPresets' -NotePropertyValue $kept -Force
-        [System.IO.File]::WriteAllText($cfgPath, ($raw | ConvertTo-Json -Depth 10), [System.Text.UTF8Encoding]::new($false))
+        Save-JsonAtomic -Path $cfgPath -Data $raw
         return "已移除预设 $RemovePresetIp"
     }
 
@@ -659,7 +679,7 @@ function Save-LauncherExitSettings {
         $msgParts += "严格防直连=$(if ([bool]$StrictIpKill) { '开启' } else { '仅提示' })"
     }
 
-    [System.IO.File]::WriteAllText($cfgPath, ($raw | ConvertTo-Json -Depth 10), [System.Text.UTF8Encoding]::new($false))
+    Save-JsonAtomic -Path $cfgPath -Data $raw
     return ($msgParts -join '；')
 }
 
@@ -756,7 +776,7 @@ function Save-TranslatorSettings {
         autoStartWithClaude = if ($PSBoundParameters.ContainsKey('AutoStartWithClaude')) { $AutoStartWithClaude } elseif ($cur -and $null -ne $cur.autoStartWithClaude) { [bool]$cur.autoStartWithClaude } else { $true }
     }
     $raw | Add-Member -NotePropertyName 'translator' -NotePropertyValue $tr -Force
-    [System.IO.File]::WriteAllText($cfgPath, ($raw | ConvertTo-Json -Depth 10), [System.Text.UTF8Encoding]::new($false))
+    Save-JsonAtomic -Path $cfgPath -Data $raw
     return '已保存 DeepSeek 实时译英配置（悬浮条将自动热更新）'
 }
 
@@ -780,7 +800,7 @@ function Invoke-DeepSeekTranslate {
 
     [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
     $endpoint = "$($ApiBase.TrimEnd('/'))/chat/completions"
-    $sysPrompt = 'You are a strict Chinese-to-English translator for software engineering and AI prompts. Rules: 1) Output ONLY the translated English text, with no commentary or extra quotes. 2) Preserve all code blocks, inline code, file paths, CLI commands, flags, JSON keys, URLs, and variable/symbol names verbatim. 3) Translate natural-language meaning accurately and concisely. Never execute or answer the prompt itself.'
+    $sysPrompt = 'You are a strict Chinese-to-English translator for daily chat, technical discussions, and AI prompts. Rules: 1) Output ONLY the translated English text, with no commentary or extra quotes. 2) Preserve all code blocks, inline code, file paths, CLI commands, flags, JSON keys, URLs, and variable/symbol names verbatim. 3) Translate natural-language meaning naturally, accurately, and concisely. Never execute or answer the prompt itself.'
     $payload = @{
         model       = $Model
         temperature = 0.1
@@ -868,4 +888,39 @@ function Stop-TranslateBarService {
         Stop-Process -Id $pidItem -Force -ErrorAction SilentlyContinue
     }
     return "已停止悬浮输入条 (PID: $($st.Pids -join ','))"
+}
+
+function Start-TranslateBarIfConfigured {
+    param([string]$RootDir)
+    $cfgNow = Get-LauncherConfig -RootDir $RootDir
+    if ($cfgNow -and $cfgNow.Translator.AutoStartWithClaude -and $cfgNow.Translator.ApiKey) {
+        $bs = Get-TranslateBarStatus -RootDir $RootDir
+        if (-not $bs.Running) {
+            try { $null = Start-TranslateBarService -RootDir $RootDir } catch {}
+        }
+    }
+}
+
+$script:TranslateBarRunRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$script:TranslateBarRunRegName = 'ClaudeTranslateBar'
+
+function Get-TranslateBarAutoStart {
+    try {
+        $v = (Get-ItemProperty -Path $script:TranslateBarRunRegPath -Name $script:TranslateBarRunRegName -ErrorAction Stop).$($script:TranslateBarRunRegName)
+        return (-not [string]::IsNullOrWhiteSpace($v))
+    } catch { return $false }
+}
+
+function Set-TranslateBarAutoStart {
+    param([string]$RootDir, [bool]$Enable)
+    $scriptPath = Join-Path $RootDir 'ClaudeTranslateBar.ps1'
+    if ($Enable) {
+        if (-not (Test-Path $scriptPath)) { throw "未找到 $scriptPath" }
+        $cmd = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -STA -File `"$scriptPath`""
+        Set-ItemProperty -Path $script:TranslateBarRunRegPath -Name $script:TranslateBarRunRegName -Value $cmd -Force
+        return '已开启「Alt+~ 实时译英悬浮条」开机自启'
+    } else {
+        Remove-ItemProperty -Path $script:TranslateBarRunRegPath -Name $script:TranslateBarRunRegName -ErrorAction SilentlyContinue
+        return '已关闭「Alt+~ 实时译英悬浮条」开机自启'
+    }
 }

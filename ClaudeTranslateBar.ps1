@@ -56,8 +56,27 @@ public static class ClaudeInputNative {
     [DllImport("user32.dll")]
     public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder lpString, int nMaxCount);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
     [DllImport("user32.dll")]
     public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+
+    public static string GetWindowLabel(IntPtr hWnd) {
+        if (hWnd == IntPtr.Zero) return "";
+        var cls = new System.Text.StringBuilder(128);
+        GetClassName(hWnd, cls, cls.Capacity);
+        string c = cls.ToString();
+        if (c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd" || c == "Progman" || c == "WorkerW" || c == "NotifyIconOverflowWindow" || c == "Windows.UI.Core.CoreWindow") return "";
+        var sb = new System.Text.StringBuilder(128);
+        GetWindowText(hWnd, sb, sb.Capacity);
+        string t = sb.ToString().Trim();
+        if (t.Length > 22) t = t.Substring(0, 22) + "...";
+        return t;
+    }
 
     public static void ForceForeground(IntPtr targetHwnd) {
         if (targetHwnd == IntPtr.Zero) return;
@@ -139,7 +158,8 @@ function Sync-BarConfig {
                     <Border Background="#1E2D3D" CornerRadius="5" Padding="7,2" Margin="0,0,8,0">
                         <TextBlock Text="Alt + ~" FontSize="11" FontWeight="Bold" Foreground="#60A5FA"/>
                     </Border>
-                    <TextBlock Text="AI 实时译英输入条" FontSize="12.5" FontWeight="Bold" Foreground="#E5E9F0" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBlock Text="AI 实时译英" FontSize="12.5" FontWeight="Bold" Foreground="#E5E9F0" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="TargetLabelText" Text="" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <Border x:Name="StatusBadge" Background="#252B36" CornerRadius="5" Padding="7,2">
                         <TextBlock x:Name="StatusText" Text="就绪 · 输入中文停顿预览，Enter 上屏" FontSize="11" Foreground="#94A3B8"/>
                     </Border>
@@ -170,15 +190,16 @@ function Sync-BarConfig {
 $Reader = New-Object System.Xml.XmlNodeReader $BarXAML
 $Window = [Windows.Markup.XamlReader]::Load($Reader)
 
-$DragHeader   = $Window.FindName('DragHeader')
-$ChkKeepOpen  = $Window.FindName('ChkKeepOpen')
-$ChkAutoSend  = $Window.FindName('ChkAutoSend')
-$BtnClear     = $Window.FindName('BtnClear')
-$BtnHide      = $Window.FindName('BtnHide')
-$StatusBadge  = $Window.FindName('StatusBadge')
-$StatusText   = $Window.FindName('StatusText')
-$TxtCnInput   = $Window.FindName('TxtCnInput')
-$TxtEnPreview = $Window.FindName('TxtEnPreview')
+$DragHeader      = $Window.FindName('DragHeader')
+$ChkKeepOpen     = $Window.FindName('ChkKeepOpen')
+$ChkAutoSend     = $Window.FindName('ChkAutoSend')
+$BtnClear        = $Window.FindName('BtnClear')
+$BtnHide         = $Window.FindName('BtnHide')
+$TargetLabelText = $Window.FindName('TargetLabelText')
+$StatusBadge     = $Window.FindName('StatusBadge')
+$StatusText      = $Window.FindName('StatusText')
+$TxtCnInput      = $Window.FindName('TxtCnInput')
+$TxtEnPreview    = $Window.FindName('TxtEnPreview')
 
 $ChkKeepOpen.IsChecked = $script:Cfg.Translator.KeepOpen
 $ChkAutoSend.IsChecked = $script:Cfg.Translator.AutoSend
@@ -417,9 +438,11 @@ $BtnClear.Add_Click({
 $BtnHide.Add_Click({ Hide-AndRestoreFocus })
 $ChkKeepOpen.Add_Click({
     try { $null = Save-TranslatorSettings -RootDir $RootDir -KeepOpen ([bool]$ChkKeepOpen.IsChecked) } catch {}
+    $TxtCnInput.Focus() | Out-Null
 })
 $ChkAutoSend.Add_Click({
     try { $null = Save-TranslatorSettings -RootDir $RootDir -AutoSend ([bool]$ChkAutoSend.IsChecked) } catch {}
+    $TxtCnInput.Focus() | Out-Null
 })
 
 # 创建隐藏句柄并挂载全局 Alt + ~ 热键
@@ -428,6 +451,27 @@ $Hwnd = $Helper.EnsureHandle()
 $HwndSource = [System.Windows.Interop.HwndSource]::FromHwnd($Hwnd)
 $HotKeyId = 9001
 
+function Update-TargetWindow([IntPtr]$Candidate) {
+    if ($Candidate -eq [IntPtr]::Zero -or $Candidate -eq $Hwnd) { return }
+    $lbl = [ClaudeInputNative]::GetWindowLabel($Candidate)
+    if ($lbl) {
+        $script:TargetHwnd = $Candidate
+        $TargetLabelText.Text = "→ $lbl"
+    }
+}
+
+# 悬浮条常驻显示期间，实时追踪用户用鼠标切到的最新外部聊天/编辑器窗口，防止贴回旧窗口
+$FocusWatchTimer = New-Object System.Windows.Threading.DispatcherTimer
+$FocusWatchTimer.Interval = [TimeSpan]::FromMilliseconds(300)
+$FocusWatchTimer.Add_Tick({
+    if (-not $Window.IsVisible) { return }
+    $fg = [ClaudeInputNative]::GetForegroundWindow()
+    if ($fg -ne [IntPtr]::Zero -and $fg -ne $Hwnd) {
+        Update-TargetWindow $fg
+    }
+})
+$FocusWatchTimer.Start()
+
 $WndProc = {
     param([IntPtr]$hwnd, [int]$msg, [IntPtr]$wParam, [IntPtr]$lParam, [ref]$handled)
     if ($msg -eq [ClaudeInputNative]::WM_HOTKEY -and $wParam.ToInt32() -eq $HotKeyId) {
@@ -435,11 +479,10 @@ $WndProc = {
         $fg = [ClaudeInputNative]::GetForegroundWindow()
         if ($Window.IsVisible) {
             if ($fg -ne $Hwnd) {
-                # 悬浮条还在屏幕上但焦点在原窗口（例如刚确认发送完）：立刻把焦点拉回悬浮条继续输入
                 Sync-BarConfig
                 $ChkKeepOpen.IsChecked = $script:Cfg.Translator.KeepOpen
                 $ChkAutoSend.IsChecked = $script:Cfg.Translator.AutoSend
-                if ($fg -ne [IntPtr]::Zero) { $script:TargetHwnd = $fg }
+                Update-TargetWindow $fg
                 [ClaudeInputNative]::ForceForeground($Hwnd)
                 $Window.Activate() | Out-Null
                 $TxtCnInput.Focus() | Out-Null
@@ -450,7 +493,7 @@ $WndProc = {
             Sync-BarConfig
             $ChkKeepOpen.IsChecked = $script:Cfg.Translator.KeepOpen
             $ChkAutoSend.IsChecked = $script:Cfg.Translator.AutoSend
-            if ($fg -ne $Hwnd -and $fg -ne [IntPtr]::Zero) { $script:TargetHwnd = $fg }
+            Update-TargetWindow $fg
             Position-BarNearBottomCenter
             $Window.Show()
             [ClaudeInputNative]::ForceForeground($Hwnd)
