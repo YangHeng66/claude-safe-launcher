@@ -1,0 +1,5 @@
+# 个人真实环境配置（含个人出口 IP、本地路径、历史封禁账号 ID）
+launcher-config.json
+*.log
+*.bak
+*.tmp

@@ -1,0 +1,25 @@
+{
+  "expectedExitIp": "203.0.113.10",
+  "expectedCountry": "US",
+  "expectedTimezone": "Central Standard Time",
+  "expectedGeoId": 244,
+  "expectedFirstLang": "en-US",
+  "tunName": "Meta",
+  "bannedAccountIds": [],
+  "claudeAppId": "Claude_pzs8sxrjxfjjc!Claude",
+  "chromeExe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "chromeDataDir": "%LOCALAPPDATA%\\Google\\Chrome\\Claude Data",
+  "claudeCliExe": "%USERPROFILE%\\.local\\bin\\claude.exe",
+  "requireFakeIp": true,
+  "requireSystemProxyOff": true,
+  "dnsTargets": [
+    "claude.ai",
+    "api.anthropic.com",
+    "sentry.io",
+    "statsigapi.net",
+    "stripe.com",
+    "hcaptcha.com",
+    "challenges.cloudflare.com",
+    "clientservices.googleapis.com"
+  ]
+}
