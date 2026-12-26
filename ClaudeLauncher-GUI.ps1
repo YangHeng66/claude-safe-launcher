@@ -454,7 +454,7 @@ $CheckDefs = Get-PreflightDefinitions -Cfg $Cfg
                         <StackPanel>
                             <TextBlock Text="使用说明与防泄露机制" FontSize="13.5" FontWeight="SemiBold" Foreground="#F5F7FA" Margin="0,0,0,6"/>
                             <TextBlock FontSize="12" Foreground="#949EAE" TextWrapping="Wrap" LineHeight="20"
-                                       Text="1. 按 Alt + ~ 在 Claude Desktop、隔离 Chrome 或 Claude Code 中呼出悬浮输入条，用系统中文输入法正常输入；&#x0A;2. 停顿约 0.55 秒后下方自动显示地道英文预览（严格保留代码块、路径、命令与标识符）；&#x0A;3. 按 Enter 立即将译文粘贴进刚才的输入框，由你亲自确认后再按回车发送；按 Shift+Enter 可换行，Esc 隐藏；&#x0A;4. api.deepseek.com 走国内直连 DIRECT，不经过美国家宽节点，不注入官方客户端进程。"/>
+                                       Text="1. 按 Alt + ~ 在 Claude Desktop、隔离 Chrome 或 Claude Code 中呼出悬浮输入条，用系统中文输入法正常输入；&#x0A;2. 停顿约 0.3 秒（句末标点后更快）下方自动显示地道英文预览（严格保留代码块、路径、命令与标识符）；&#x0A;3. 按 Enter 立即将译文粘贴进刚才的输入框，由你亲自确认后再按回车发送；按 Shift+Enter 可换行，Esc 隐藏；&#x0A;4. api.deepseek.com 走国内直连 DIRECT，不经过美国家宽节点，不注入官方客户端进程。"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>

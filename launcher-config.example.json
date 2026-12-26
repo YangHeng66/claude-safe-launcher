@@ -21,7 +21,7 @@
     "apiKey": "",
     "model": "deepseek-chat",
     "hotkey": "Alt+~",
-    "debounceMs": 550,
+    "debounceMs": 300,
     "autoSend": false,
     "keepOpen": true,
     "autoStartWithClaude": true
