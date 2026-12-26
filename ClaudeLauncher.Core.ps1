@@ -408,12 +408,29 @@ function Invoke-IpDeepInspection {
 function Set-SystemLocaleAndGeo {
     param([int]$GeoId = 244, [string]$FirstLang = 'en-US')
     Set-WinHomeLocation -GeoId $GeoId
-    $curLangs = @(Get-WinUserLanguageList)
-    $rest = @($curLangs | Where-Object { $_.LanguageTag -ne $FirstLang })
-    $newList = New-WinUserLanguageList -Language $FirstLang
-    foreach ($l in $rest) { [void]$newList.Add($l) }
+    $curLangs = Get-WinUserLanguageList
+    $existingFirst = $null
+    $rest = New-Object 'System.Collections.Generic.List[Microsoft.InternationalSettings.Commands.WinUserLanguage]'
+    foreach ($l in $curLangs) {
+        if ($l.LanguageTag -ieq $FirstLang) {
+            if (-not $existingFirst) { $existingFirst = $l }
+        } else {
+            $rest.Add($l)
+        }
+    }
+    if ($existingFirst) {
+        $newList = New-Object 'System.Collections.Generic.List[Microsoft.InternationalSettings.Commands.WinUserLanguage]'
+        $newList.Add($existingFirst)
+    } else {
+        $newList = New-WinUserLanguageList -Language $FirstLang
+    }
+    foreach ($l in $rest) { $newList.Add($l) }
     Set-WinUserLanguageList -LanguageList $newList -Force
-    return "已将地区设为 GeoId=$GeoId，首选语言设为 $FirstLang 置顶（保留原有输入法）"
+    $syncLang = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SettingSync\Groups\Language'
+    if (Test-Path $syncLang) {
+        Set-ItemProperty -Path $syncLang -Name 'Enabled' -Value 0 -ErrorAction SilentlyContinue
+    }
+    return "已将地区设为 GeoId=$GeoId，首选语言设为 $FirstLang 置顶（保留原有输入法，并关闭语言云同步）"
 }
 
 function Set-SystemTimezoneSafe {
